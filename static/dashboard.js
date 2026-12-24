@@ -23,6 +23,11 @@ const el = {
   btnModeShield: document.getElementById("btnModeShield"),
   logCsvInput: document.getElementById("logCsvInput"),
   btnOpenRemoteModal: document.getElementById("btnOpenRemoteModal"),
+  btnAdminUsers: document.getElementById("btnAdminUsers"),
+  badgePendingUsers: document.getElementById("badgePendingUsers"),
+  adminUsersModal: document.getElementById("adminUsersModal"),
+  btnCloseAdminUsers: document.getElementById("btnCloseAdminUsers"),
+  adminUsersBody: document.getElementById("adminUsersBody"),
   btnLogout: document.getElementById("btnLogout"),
   statusPill: document.getElementById("statusPill"),
   inpCountries: document.getElementById("inpCountries"),
@@ -54,6 +59,7 @@ const el = {
   signupEmail: document.getElementById("signupEmail"),
   signupPassword: document.getElementById("signupPassword"),
   signupError: document.getElementById("signupError"),
+  signupSuccess: document.getElementById("signupSuccess"),
   remoteModal: document.getElementById("remoteModal"),
   btnCloseRemote: document.getElementById("btnCloseRemote"),
   remoteForm: document.getElementById("remoteForm"),
@@ -225,6 +231,47 @@ async function refreshSummary() {
   }).join("");
 }
 
+async function loadAdminUsers() {
+  if (!state.user || state.user.role !== "admin") {
+    el.btnAdminUsers.hidden = true;
+    return;
+  }
+  el.btnAdminUsers.hidden = false;
+  try {
+    const res = await apiFetch("/api/admin/users");
+    const users = await res.json();
+    const pendingCount = users.filter((u) => u.status === "pending").length;
+    el.badgePendingUsers.textContent = String(pendingCount);
+    el.badgePendingUsers.hidden = pendingCount === 0;
+
+    if (!users.length) {
+      el.adminUsersBody.innerHTML = `<tr><td colspan="5" class="muted-text" style="text-align:center;padding:18px;">No client signups yet.</td></tr>`;
+      return;
+    }
+
+    el.adminUsersBody.innerHTML = users.map((u) => {
+      const badge = u.status === "active"
+        ? `<span class="badge badge-human">ACTIVE</span>`
+        : u.status === "rejected"
+          ? `<span class="badge badge-bot">REJECTED</span>`
+          : `<span class="badge badge-shield">PENDING</span>`;
+      return `
+        <tr>
+          <td><strong>${esc(u.name)}</strong><br/><span class="muted-text">${esc(u.email)}</span></td>
+          <td>${esc(u.company || "—")}</td>
+          <td class="mono">${esc(u.created_at)}</td>
+          <td>${badge}</td>
+          <td>
+            <div class="inline-input">
+              ${u.status !== "active" ? `<button class="btn btn-success btn-sm" data-user-act="active" data-uid="${u.id}">Activate</button>` : ""}
+              ${u.status !== "rejected" ? `<button class="btn btn-danger btn-sm" data-user-act="rejected" data-uid="${u.id}">Reject</button>` : ""}
+            </div>
+          </td>
+        </tr>`;
+    }).join("");
+  } catch {}
+}
+
 async function bootDashboard() {
   el.authModal.hidden = true;
   el.landingView.hidden = true;
@@ -234,7 +281,7 @@ async function bootDashboard() {
     el.userBadge.textContent = `${state.user.name} (${state.user.email})`;
     el.userBadge.hidden = false;
   }
-  await Promise.all([loadRulesUI(), refreshSummary()]);
+  await Promise.all([loadRulesUI(), refreshSummary(), loadAdminUsers()]);
   if (state.timer) clearInterval(state.timer);
   state.timer = setInterval(() => {
     if (el.chkAutoRefresh.checked && state.token) refreshSummary().catch(() => {});
@@ -292,6 +339,7 @@ el.loginForm.addEventListener("submit", async (e) => {
 el.signupForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   el.signupError.hidden = true;
+  el.signupSuccess.hidden = true;
   try {
     const res = await fetch("/api/signup", {
       method: "POST",
@@ -305,16 +353,37 @@ el.signupForm.addEventListener("submit", async (e) => {
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.detail || "Could not create account");
+    el.signupForm.reset();
+    if (data.pending) {
+      el.signupSuccess.textContent = data.message || "Account created! Pending admin activation.";
+      el.signupSuccess.hidden = false;
+      return;
+    }
     state.token = data.token;
     state.user = data.user;
     localStorage.setItem("cloak_dash_token", data.token);
     localStorage.setItem("cloak_dash_user", JSON.stringify(data.user));
-    el.signupForm.reset();
     await bootDashboard();
   } catch (err) {
     el.signupError.textContent = err.message;
     el.signupError.hidden = false;
   }
+});
+
+el.btnAdminUsers.addEventListener("click", async () => {
+  await loadAdminUsers();
+  el.adminUsersModal.hidden = false;
+});
+el.btnCloseAdminUsers.addEventListener("click", () => { el.adminUsersModal.hidden = true; });
+el.adminUsersBody.addEventListener("click", async (e) => {
+  const btn = e.target.closest("[data-user-act]");
+  if (!btn) return;
+  await apiFetch(`/api/admin/users/${btn.dataset.uid}/status`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ status: btn.dataset.userAct }),
+  });
+  await loadAdminUsers();
 });
 
 el.btnLoadDemo.addEventListener("click", async () => {

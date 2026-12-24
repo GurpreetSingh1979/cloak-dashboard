@@ -108,6 +108,9 @@
           <span>+ Upload Log CSV</span>
           <input id="logCsvInput" type="file" accept=".csv" hidden />
         </label>
+        <button id="btnAdminUsers" class="btn btn-outline" type="button" hidden>
+          Client Approvals <span id="badgePendingUsers" class="badge badge-bot" style="margin-left:6px;" hidden>0</span>
+        </button>
         <button id="btnOpenRemoteModal" class="btn btn-outline" type="button">Remote Sync</button>
         <button id="btnLogout" class="btn btn-ghost" type="button" hidden>Sign Out</button>
       </div>
@@ -248,8 +251,38 @@
           <input id="signupEmail" type="email" placeholder="Work Email" required />
           <input id="signupPassword" type="password" minlength="6" placeholder="Password (min 6 chars)" required />
           <p id="signupError" class="text-bot" hidden></p>
-          <button type="submit" class="btn btn-success">Create Free Account</button>
+          <p id="signupSuccess" class="text-human" hidden></p>
+          <button type="submit" class="btn btn-success">Request Account Activation</button>
         </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Admin Client Activation Modal -->
+  <div id="adminUsersModal" class="modal-backdrop" hidden>
+    <div class="modal" style="max-width:720px;">
+      <div class="modal-header">
+        <h3>Client Account Activations</h3>
+        <button id="btnCloseAdminUsers" class="btn-icon" type="button" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted-text" style="margin-bottom:10px;">
+          Approve or decline incoming client signups before they can access the dashboard.
+        </p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Client</th>
+                <th>Company</th>
+                <th>Signed Up</th>
+                <th>Status</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="adminUsersBody"></tbody>
+          </table>
+        </div>
       </div>
     </div>
   </div>

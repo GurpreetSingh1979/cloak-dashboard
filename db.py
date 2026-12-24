@@ -64,15 +64,21 @@ def init_db() -> None:
             company TEXT DEFAULT '',
             password_hash TEXT NOT NULL,
             role TEXT NOT NULL DEFAULT 'client',
+            status TEXT NOT NULL DEFAULT 'pending',
             created_at TEXT NOT NULL
         )
     """)
+
+    # Migrate existing DBs missing the status column
+    cols = [r[1] for r in cur.execute("PRAGMA table_info(users)").fetchall()]
+    if "status" not in cols:
+        cur.execute("ALTER TABLE users ADD COLUMN status TEXT NOT NULL DEFAULT 'active'")
 
     # Seed default admin account if no users exist
     cur.execute("SELECT COUNT(*) FROM users")
     if cur.fetchone()[0] == 0:
         cur.execute(
-            "INSERT INTO users (name, email, company, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO users (name, email, company, password_hash, role, status, created_at) VALUES (?, ?, ?, ?, ?, 'active', ?)",
             (
                 "Admin",
                 "admin@cloakpulse.io",
@@ -82,5 +88,7 @@ def init_db() -> None:
                 datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             ),
         )
+    else:
+        cur.execute("UPDATE users SET status = 'active' WHERE role = 'admin'")
     conn.commit()
     conn.close()

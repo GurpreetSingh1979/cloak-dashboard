@@ -3,9 +3,11 @@ import json
 import os
 import re
 import shutil
+import smtplib
 import urllib.request
 from collections import Counter, defaultdict
 from datetime import datetime
+from email.message import EmailMessage
 from pathlib import Path
 from typing import Optional
 from urllib.parse import parse_qs, urlparse
@@ -62,6 +64,36 @@ class LoginPayload(BaseModel):
     password: str
 
 
+def send_admin_notification(name: str, email: str, company: str) -> bool:
+    smtp_host = os.environ.get("SMTP_HOST", "").strip()
+    smtp_port = int(os.environ.get("SMTP_PORT", "587"))
+    smtp_user = os.environ.get("SMTP_USER", "").strip()
+    smtp_pass = os.environ.get("SMTP_PASSWORD", "").strip()
+    notify_to = os.environ.get("ADMIN_NOTIFY_EMAIL", smtp_user).strip()
+    if not (smtp_host and smtp_user and smtp_pass and notify_to):
+        return False
+    try:
+        msg = EmailMessage()
+        msg["Subject"] = f"[CloakPulse] New Client Signup Pending Activation: {name}"
+        msg["From"] = smtp_user
+        msg["To"] = notify_to
+        msg.set_content(
+            f"A new client registered on CloakPulse and is waiting for your activation:\n\n"
+            f"Name: {name}\n"
+            f"Email: {email}\n"
+            f"Company: {company or 'N/A'}\n"
+            f"Time: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n\n"
+            f"Sign in as Admin on your dashboard and open 'Client Approvals' to Activate or Reject this account."
+        )
+        with smtplib.SMTP(smtp_host, smtp_port, timeout=10) as server:
+            server.starttls()
+            server.login(smtp_user, smtp_pass)
+            server.send_message(msg)
+        return True
+    except Exception:
+        return False
+
+
 @app.post("/api/signup")
 def signup(payload: SignUpPayload):
     name = payload.name.strip()
@@ -82,7 +114,7 @@ def signup(payload: SignUpPayload):
 
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     cur = conn.execute(
-        "INSERT INTO users (name, email, company, password_hash, role, created_at) VALUES (?, ?, ?, ?, 'client', ?)",
+        "INSERT INTO users (name, email, company, password_hash, role, status, created_at) VALUES (?, ?, ?, ?, 'client', 'pending', ?)",
         (name, email, company, hash_password(password), now_str),
     )
     user_id = cur.lastrowid
@@ -90,13 +122,14 @@ def signup(payload: SignUpPayload):
     conn.close()
 
     # Initialize clean tenant workspace
-    t_dir = get_tenant_dir(user_id, seed_if_admin=False)
+    get_tenant_dir(user_id, seed_if_admin=False)
     save_rules(user_id, default_rules())
 
-    token = create_token(user_id, email, "client")
+    notified = send_admin_notification(name, email, company)
     return {
-        "token": token,
-        "user": {"id": user_id, "name": name, "email": email, "company": company, "role": "client"},
+        "pending": True,
+        "notified": notified,
+        "message": "Account created! Your request has been sent to the admin for activation before you can access the dashboard.",
     }
 
 
@@ -105,13 +138,18 @@ def login(payload: LoginPayload):
     email = payload.email.strip().lower()
     conn = get_conn()
     row = conn.execute(
-        "SELECT id, name, email, company, password_hash, role FROM users WHERE email = ?",
+        "SELECT id, name, email, company, password_hash, role, status FROM users WHERE email = ?",
         (email,),
     ).fetchone()
     conn.close()
 
     if not row or not verify_password(payload.password, row["password_hash"]):
         raise HTTPException(status_code=401, detail="Invalid email or password")
+
+    if row["status"] == "pending":
+        raise HTTPException(status_code=403, detail="Your account is pending admin activation. Please wait for approval.")
+    if row["status"] == "rejected":
+        raise HTTPException(status_code=403, detail="Your account request was declined by the admin.")
 
     get_tenant_dir(row["id"], seed_if_admin=(row["role"] == "admin"))
     token = create_token(row["id"], row["email"], row["role"])
@@ -140,7 +178,7 @@ def me(user: dict = Depends(get_current_user)):
 @app.get("/api/public/stats")
 def public_stats():
     conn = get_conn()
-    users_count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+    users_count = conn.execute("SELECT COUNT(*) FROM users WHERE status = 'active'").fetchone()[0]
     conn.close()
     subnets_count = 0
     isps_count = 0
@@ -156,6 +194,40 @@ def public_stats():
         "blocked_subnets": subnets_count,
         "blocked_isps": isps_count,
     }
+
+
+# ---------- Admin Client Activation ----------
+class UserStatusPayload(BaseModel):
+    status: str  # "active" | "rejected" | "pending"
+
+
+@app.get("/api/admin/users")
+def list_users(user: dict = Depends(get_current_user)):
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Admin access required")
+    conn = get_conn()
+    rows = [
+        dict(r)
+        for r in conn.execute(
+            "SELECT id, name, email, company, role, status, created_at FROM users WHERE role != 'admin' ORDER BY id DESC"
+        ).fetchall()
+    ]
+    conn.close()
+    return rows
+
+
+@app.post("/api/admin/users/{user_id}/status")
+def set_user_status(user_id: int, payload: UserStatusPayload, user: dict = Depends(get_current_user)):
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Admin access required")
+    new_status = payload.status.strip().lower()
+    if new_status not in {"active", "rejected", "pending"}:
+        raise HTTPException(status_code=400, detail="Invalid status")
+    conn = get_conn()
+    conn.execute("UPDATE users SET status = ? WHERE id = ? AND role != 'admin'", (new_status, user_id))
+    conn.commit()
+    conn.close()
+    return {"ok": True, "user_id": user_id, "status": new_status}
 
 
 # ---------- Tenant Workspace Helpers ----------
