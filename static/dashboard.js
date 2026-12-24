@@ -1,11 +1,14 @@
 const state = {
   token: localStorage.getItem("cloak_dash_token") || "",
+  user: JSON.parse(localStorage.getItem("cloak_dash_user") || "null"),
   charts: {},
   timer: null,
 };
 
 const el = {
+  userBadge: document.getElementById("userBadge"),
   chkAutoRefresh: document.getElementById("chkAutoRefresh"),
+  btnLoadDemo: document.getElementById("btnLoadDemo"),
   btnModeNormal: document.getElementById("btnModeNormal"),
   btnModeShield: document.getElementById("btnModeShield"),
   logCsvInput: document.getElementById("logCsvInput"),
@@ -27,10 +30,20 @@ const el = {
   filterCountry: document.getElementById("filterCountry"),
   streamCount: document.getElementById("streamCount"),
   streamBody: document.getElementById("streamBody"),
-  pinModal: document.getElementById("pinModal"),
-  pinForm: document.getElementById("pinForm"),
-  pinInput: document.getElementById("pinInput"),
-  pinError: document.getElementById("pinError"),
+  authModal: document.getElementById("authModal"),
+  authTitle: document.getElementById("authTitle"),
+  tabSignIn: document.getElementById("tabSignIn"),
+  tabSignUp: document.getElementById("tabSignUp"),
+  loginForm: document.getElementById("loginForm"),
+  loginEmail: document.getElementById("loginEmail"),
+  loginPassword: document.getElementById("loginPassword"),
+  loginError: document.getElementById("loginError"),
+  signupForm: document.getElementById("signupForm"),
+  signupName: document.getElementById("signupName"),
+  signupCompany: document.getElementById("signupCompany"),
+  signupEmail: document.getElementById("signupEmail"),
+  signupPassword: document.getElementById("signupPassword"),
+  signupError: document.getElementById("signupError"),
   remoteModal: document.getElementById("remoteModal"),
   btnCloseRemote: document.getElementById("btnCloseRemote"),
   remoteForm: document.getElementById("remoteForm"),
@@ -68,9 +81,12 @@ async function apiFetch(path, options = {}) {
 
 function logout() {
   state.token = "";
+  state.user = null;
   localStorage.removeItem("cloak_dash_token");
+  localStorage.removeItem("cloak_dash_user");
+  el.userBadge.hidden = true;
   el.btnLogout.hidden = true;
-  el.pinModal.hidden = false;
+  el.authModal.hidden = false;
 }
 
 function upsertChart(id, type, labels, datasets, horizontal = false) {
@@ -180,8 +196,12 @@ async function refreshSummary() {
 }
 
 async function bootDashboard() {
-  el.pinModal.hidden = true;
+  el.authModal.hidden = true;
   el.btnLogout.hidden = false;
+  if (state.user) {
+    el.userBadge.textContent = `${state.user.name} (${state.user.email})`;
+    el.userBadge.hidden = false;
+  }
   await Promise.all([loadRulesUI(), refreshSummary()]);
   if (state.timer) clearInterval(state.timer);
   state.timer = setInterval(() => {
@@ -189,26 +209,75 @@ async function bootDashboard() {
   }, 5000);
 }
 
-// Events
-el.pinForm.addEventListener("submit", async (e) => {
+// Auth Tabs & Forms
+function setAuthTab(mode) {
+  const isLogin = mode === "login";
+  el.tabSignIn.classList.toggle("active", isLogin);
+  el.tabSignUp.classList.toggle("active", !isLogin);
+  el.loginForm.hidden = !isLogin;
+  el.signupForm.hidden = isLogin;
+  el.authTitle.textContent = isLogin ? "Sign In to CloakPulse" : "Create Client Account";
+}
+el.tabSignIn.addEventListener("click", () => setAuthTab("login"));
+el.tabSignUp.addEventListener("click", () => setAuthTab("signup"));
+
+el.loginForm.addEventListener("submit", async (e) => {
   e.preventDefault();
-  el.pinError.hidden = true;
+  el.loginError.hidden = true;
   try {
     const res = await fetch("/api/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ pin: el.pinInput.value }),
+      body: JSON.stringify({
+        email: el.loginEmail.value.trim(),
+        password: el.loginPassword.value,
+      }),
     });
-    if (!res.ok) throw new Error("Invalid PIN");
     const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Invalid email or password");
     state.token = data.token;
+    state.user = data.user;
     localStorage.setItem("cloak_dash_token", data.token);
-    el.pinInput.value = "";
+    localStorage.setItem("cloak_dash_user", JSON.stringify(data.user));
+    el.loginPassword.value = "";
     await bootDashboard();
   } catch (err) {
-    el.pinError.textContent = err.message;
-    el.pinError.hidden = false;
+    el.loginError.textContent = err.message;
+    el.loginError.hidden = false;
   }
+});
+
+el.signupForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  el.signupError.hidden = true;
+  try {
+    const res = await fetch("/api/signup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: el.signupName.value.trim(),
+        company: el.signupCompany.value.trim(),
+        email: el.signupEmail.value.trim(),
+        password: el.signupPassword.value,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Could not create account");
+    state.token = data.token;
+    state.user = data.user;
+    localStorage.setItem("cloak_dash_token", data.token);
+    localStorage.setItem("cloak_dash_user", JSON.stringify(data.user));
+    el.signupForm.reset();
+    await bootDashboard();
+  } catch (err) {
+    el.signupError.textContent = err.message;
+    el.signupError.hidden = false;
+  }
+});
+
+el.btnLoadDemo.addEventListener("click", async () => {
+  await apiFetch("/api/load-demo", { method: "POST" });
+  await Promise.all([loadRulesUI(), refreshSummary()]);
 });
 
 el.btnLogout.addEventListener("click", logout);
@@ -302,5 +371,5 @@ el.rotatorForm.addEventListener("submit", async (e) => {
 if (state.token) {
   bootDashboard().catch(logout);
 } else {
-  el.pinModal.hidden = false;
+  el.authModal.hidden = false;
 }

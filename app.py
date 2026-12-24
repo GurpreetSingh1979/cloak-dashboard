@@ -1,10 +1,8 @@
 import csv
-import hashlib
-import hmac
-import io
 import json
 import os
 import re
+import shutil
 import urllib.request
 from collections import Counter, defaultdict
 from datetime import datetime
@@ -17,15 +15,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
+from db import create_token, get_conn, hash_password, init_db, verify_password, verify_token
+
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
+TENANTS_DIR = DATA_DIR / "tenants"
 STATIC_DIR = BASE_DIR / "static"
-RULES_FILE = DATA_DIR / "blocked_rules.json"
-LOG_FILE = DATA_DIR / "traffic_log.csv"
-REMOTE_CFG_FILE = DATA_DIR / "remote_config.json"
-
-DASHBOARD_PIN = os.environ.get("DASHBOARD_PIN", "7788")
-SECRET_KEY = os.environ.get("APP_SECRET_KEY", "cloaker-live-dash-secret-2026")
+SEED_RULES_FILE = DATA_DIR / "blocked_rules.json"
+SEED_LOG_FILE = DATA_DIR / "traffic_log.csv"
 
 app = FastAPI(title="CloakPulse Live Dashboard")
 app.add_middleware(
@@ -36,54 +33,153 @@ app.add_middleware(
 )
 
 
+@app.on_event("startup")
+def on_startup() -> None:
+    init_db()
+    TENANTS_DIR.mkdir(parents=True, exist_ok=True)
+
+
 # ---------- Auth ----------
-def make_token(pin: str) -> str:
-    sig = hmac.new(SECRET_KEY.encode("utf-8"), pin.encode("utf-8"), hashlib.sha256).hexdigest()
-    return f"admin:{sig}"
-
-
-def verify_token(authorization: Optional[str] = Header(default=None)) -> str:
+def get_current_user(authorization: Optional[str] = Header(default=None)) -> dict:
     if not authorization or not authorization.startswith("Bearer "):
-        raise HTTPException(status_code=401, detail="PIN authentication required")
+        raise HTTPException(status_code=401, detail="Sign in required")
     token = authorization.split(" ", 1)[1].strip()
-    expected = make_token(DASHBOARD_PIN)
-    if not hmac.compare_digest(token, expected):
-        raise HTTPException(status_code=401, detail="Invalid session")
-    return "admin"
+    user = verify_token(token)
+    if not user:
+        raise HTTPException(status_code=401, detail="Invalid or expired session")
+    return user
 
 
-class PinPayload(BaseModel):
-    pin: str
+class SignUpPayload(BaseModel):
+    name: str
+    email: str
+    company: str = ""
+    password: str
+
+
+class LoginPayload(BaseModel):
+    email: str
+    password: str
+
+
+@app.post("/api/signup")
+def signup(payload: SignUpPayload):
+    name = payload.name.strip()
+    email = payload.email.strip().lower()
+    company = payload.company.strip()
+    password = payload.password
+
+    if not name or not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+        raise HTTPException(status_code=400, detail="Valid name and email are required")
+    if len(password) < 6:
+        raise HTTPException(status_code=400, detail="Password must be at least 6 characters")
+
+    conn = get_conn()
+    existing = conn.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone()
+    if existing:
+        conn.close()
+        raise HTTPException(status_code=409, detail="An account with this email already exists")
+
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    cur = conn.execute(
+        "INSERT INTO users (name, email, company, password_hash, role, created_at) VALUES (?, ?, ?, ?, 'client', ?)",
+        (name, email, company, hash_password(password), now_str),
+    )
+    user_id = cur.lastrowid
+    conn.commit()
+    conn.close()
+
+    # Initialize clean tenant workspace
+    t_dir = get_tenant_dir(user_id, seed_if_admin=False)
+    save_rules(user_id, default_rules())
+
+    token = create_token(user_id, email, "client")
+    return {
+        "token": token,
+        "user": {"id": user_id, "name": name, "email": email, "company": company, "role": "client"},
+    }
 
 
 @app.post("/api/login")
-def login(payload: PinPayload):
-    if payload.pin.strip() != DASHBOARD_PIN:
-        raise HTTPException(status_code=401, detail="Invalid PIN")
-    return {"token": make_token(DASHBOARD_PIN)}
+def login(payload: LoginPayload):
+    email = payload.email.strip().lower()
+    conn = get_conn()
+    row = conn.execute(
+        "SELECT id, name, email, company, password_hash, role FROM users WHERE email = ?",
+        (email,),
+    ).fetchone()
+    conn.close()
+
+    if not row or not verify_password(payload.password, row["password_hash"]):
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+
+    get_tenant_dir(row["id"], seed_if_admin=(row["role"] == "admin"))
+    token = create_token(row["id"], row["email"], row["role"])
+    return {
+        "token": token,
+        "user": {
+            "id": row["id"],
+            "name": row["name"],
+            "email": row["email"],
+            "company": row["company"],
+            "role": row["role"],
+        },
+    }
 
 
-# ---------- Helpers ----------
-def load_rules() -> dict:
-    if not RULES_FILE.exists():
-        return {
-            "master_mode": "normal",
-            "target_country": "DE,US,AT",
-            "delivery_mode": "redirect",
-            "jitter_enabled": False,
-            "jitter_safe_ratio_pct": 30,
-            "money_pages": [],
-            "blocked_subnets": [],
-            "blocked_isps": [],
-            "blocked_referrers": [],
-            "whitelist_ips": [],
-        }
-    return json.loads(RULES_FILE.read_text(encoding="utf-8", errors="replace"))
+@app.get("/api/me")
+def me(user: dict = Depends(get_current_user)):
+    conn = get_conn()
+    row = conn.execute("SELECT id, name, email, company, role FROM users WHERE id = ?", (user["id"],)).fetchone()
+    conn.close()
+    if not row:
+        raise HTTPException(status_code=404, detail="User not found")
+    return dict(row)
 
 
-def save_rules(rules: dict) -> None:
+# ---------- Tenant Workspace Helpers ----------
+def default_rules() -> dict:
+    return {
+        "last_updated": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "master_mode": "normal",
+        "target_country": "DE,US,AT",
+        "delivery_mode": "redirect",
+        "jitter_enabled": False,
+        "jitter_safe_ratio_pct": 30,
+        "money_pages": [],
+        "blocked_subnets": [],
+        "blocked_isps": [],
+        "blocked_referrers": [],
+        "blocked_user_agents": [],
+        "whitelist_ips": [],
+    }
+
+
+def get_tenant_dir(user_id: int, seed_if_admin: bool = False) -> Path:
+    t_dir = TENANTS_DIR / str(user_id)
+    t_dir.mkdir(parents=True, exist_ok=True)
+    rules_f = t_dir / "blocked_rules.json"
+    log_f = t_dir / "traffic_log.csv"
+    if seed_if_admin:
+        if not rules_f.exists() and SEED_RULES_FILE.exists():
+            shutil.copy2(SEED_RULES_FILE, rules_f)
+        if not log_f.exists() and SEED_LOG_FILE.exists():
+            shutil.copy2(SEED_LOG_FILE, log_f)
+    return t_dir
+
+
+def load_rules(user_id: int) -> dict:
+    t_dir = get_tenant_dir(user_id)
+    rules_f = t_dir / "blocked_rules.json"
+    if not rules_f.exists():
+        return default_rules()
+    return json.loads(rules_f.read_text(encoding="utf-8", errors="replace"))
+
+
+def save_rules(user_id: int, rules: dict) -> None:
+    t_dir = get_tenant_dir(user_id)
     rules["last_updated"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    RULES_FILE.write_text(json.dumps(rules, indent=4), encoding="utf-8")
+    (t_dir / "blocked_rules.json").write_text(json.dumps(rules, indent=4), encoding="utf-8")
 
 
 def parse_site_spot(row: dict) -> tuple[str, str]:
@@ -97,11 +193,12 @@ def parse_site_spot(row: dict) -> tuple[str, str]:
     return site or "N/A", spot or "N/A"
 
 
-def read_log_rows() -> list[dict]:
-    if not LOG_FILE.exists():
+def read_log_rows(user_id: int) -> list[dict]:
+    log_f = get_tenant_dir(user_id) / "traffic_log.csv"
+    if not log_f.exists():
         return []
     rows = []
-    with LOG_FILE.open("r", encoding="utf-8", errors="replace", newline="") as f:
+    with log_f.open("r", encoding="utf-8", errors="replace", newline="") as f:
         reader = csv.DictReader(f)
         for r in reader:
             if not r.get("Timestamp") and not r.get("IP"):
@@ -131,19 +228,17 @@ def get_summary(
     country: str = Query("ALL"),
     search: str = Query(""),
     limit: int = Query(100, ge=10, le=500),
-    _: str = Depends(verify_token),
+    user: dict = Depends(get_current_user),
 ):
-    all_rows = read_log_rows()
+    all_rows = read_log_rows(user["id"])
     total = len(all_rows)
     humans = sum(1 for r in all_rows if r["decision"] == "HUMAN")
     bots = total - humans
     pass_rate = round((humans / total) * 100, 1) if total else 0.0
 
-    # Breakdowns
     country_counts = Counter(r["country"] for r in all_rows)
     human_countries = Counter(r["country"] for r in all_rows if r["decision"] == "HUMAN")
     bot_reasons = Counter(r["reason"].split("(")[0].strip() for r in all_rows if r["decision"] != "HUMAN" and r["reason"])
-    bot_isps = Counter(r["isp"] for r in all_rows if r["decision"] != "HUMAN" and r["isp"] != "Unknown")
     site_stats = defaultdict(lambda: {"human": 0, "bot": 0})
     timeline = defaultdict(lambda: {"human": 0, "bot": 0})
 
@@ -154,7 +249,6 @@ def get_summary(
         if r["site"] != "N/A":
             site_stats[r["site"]][key] += 1
 
-    # Filter rows for table (newest first)
     q = search.strip().lower()
     filtered = []
     for r in reversed(all_rows):
@@ -181,7 +275,6 @@ def get_summary(
         "timeline": [{"hour": h, **timeline[h]} for h in sorted(timeline.keys())],
         "top_countries": [{"country": c, "total": n, "human": human_countries[c]} for c, n in country_counts.most_common(8)],
         "top_reasons": [{"reason": k, "count": v} for k, v in bot_reasons.most_common(7)],
-        "top_isps": [{"isp": k, "count": v} for k, v in bot_isps.most_common(7)],
         "top_sites": [
             {"site": s, "human": d["human"], "bot": d["bot"], "total": d["human"] + d["bot"]}
             for s, d in sorted(site_stats.items(), key=lambda x: x[1]["human"] + x[1]["bot"], reverse=True)[:8]
@@ -191,10 +284,20 @@ def get_summary(
     }
 
 
+@app.post("/api/load-demo")
+def load_demo(user: dict = Depends(get_current_user)):
+    t_dir = get_tenant_dir(user["id"], seed_if_admin=False)
+    if SEED_RULES_FILE.exists():
+        shutil.copy2(SEED_RULES_FILE, t_dir / "blocked_rules.json")
+    if SEED_LOG_FILE.exists():
+        shutil.copy2(SEED_LOG_FILE, t_dir / "traffic_log.csv")
+    return {"ok": True}
+
+
 # ---------- Rules & Controls ----------
 @app.get("/api/rules")
-def get_rules(_: str = Depends(verify_token)):
-    rules = load_rules()
+def get_rules(user: dict = Depends(get_current_user)):
+    rules = load_rules(user["id"])
     return {
         "master_mode": rules.get("master_mode", "normal"),
         "target_country": rules.get("target_country", "DE,US,AT"),
@@ -223,8 +326,8 @@ class RulesUpdatePayload(BaseModel):
 
 
 @app.post("/api/rules")
-def update_rules(payload: RulesUpdatePayload, _: str = Depends(verify_token)):
-    rules = load_rules()
+def update_rules(payload: RulesUpdatePayload, user: dict = Depends(get_current_user)):
+    rules = load_rules(user["id"])
     if payload.master_mode is not None:
         rules["master_mode"] = payload.master_mode
     if payload.target_country is not None:
@@ -237,18 +340,18 @@ def update_rules(payload: RulesUpdatePayload, _: str = Depends(verify_token)):
         rules["money_pages"] = [u.strip() for u in payload.money_pages if u.strip()]
     if payload.whitelist_ips is not None:
         rules["whitelist_ips"] = [ip.strip() for ip in payload.whitelist_ips if ip.strip()]
-    save_rules(rules)
+    save_rules(user["id"], rules)
     return {"ok": True, "last_updated": rules["last_updated"]}
 
 
 class QuickBlockPayload(BaseModel):
-    kind: str   # "subnet" | "isp" | "referrer" | "whitelist"
+    kind: str
     value: str
 
 
 @app.post("/api/rules/quick-action")
-def quick_rule_action(payload: QuickBlockPayload, _: str = Depends(verify_token)):
-    rules = load_rules()
+def quick_rule_action(payload: QuickBlockPayload, user: dict = Depends(get_current_user)):
+    rules = load_rules(user["id"])
     val = payload.value.strip()
     if not val:
         raise HTTPException(status_code=400, detail="Value is required")
@@ -274,17 +377,18 @@ def quick_rule_action(payload: QuickBlockPayload, _: str = Depends(verify_token)
     else:
         raise HTTPException(status_code=400, detail="Unknown action kind")
 
-    save_rules(rules)
+    save_rules(user["id"], rules)
     return {"ok": True}
 
 
 # ---------- Log Upload & Remote Sync ----------
 @app.post("/api/logs/upload")
-async def upload_log_csv(file: UploadFile = File(...), _: str = Depends(verify_token)):
+async def upload_log_csv(file: UploadFile = File(...), user: dict = Depends(get_current_user)):
     content = (await file.read()).decode("utf-8", errors="replace").lstrip("\ufeff")
     if "Timestamp" not in content or "Decision" not in content:
         raise HTTPException(status_code=400, detail="Invalid traffic log CSV format")
-    LOG_FILE.write_text(content, encoding="utf-8")
+    t_dir = get_tenant_dir(user["id"])
+    (t_dir / "traffic_log.csv").write_text(content, encoding="utf-8")
     return {"ok": True}
 
 
@@ -293,14 +397,15 @@ class RemoteSyncPayload(BaseModel):
 
 
 @app.get("/api/remote/config")
-def get_remote_config(_: str = Depends(verify_token)):
-    if REMOTE_CFG_FILE.exists():
-        return json.loads(REMOTE_CFG_FILE.read_text(encoding="utf-8"))
-    return {"log_url": os.environ.get("REMOTE_LOG_URL", ""), "last_sync": ""}
+def get_remote_config(user: dict = Depends(get_current_user)):
+    cfg_f = get_tenant_dir(user["id"]) / "remote_config.json"
+    if cfg_f.exists():
+        return json.loads(cfg_f.read_text(encoding="utf-8"))
+    return {"log_url": "", "last_sync": ""}
 
 
 @app.post("/api/remote/sync")
-def sync_remote_log(payload: RemoteSyncPayload, _: str = Depends(verify_token)):
+def sync_remote_log(payload: RemoteSyncPayload, user: dict = Depends(get_current_user)):
     url = payload.log_url.strip()
     if not url.startswith(("http://", "https://")):
         raise HTTPException(status_code=400, detail="Enter a valid http(s) URL to traffic_log.csv")
@@ -316,10 +421,11 @@ def sync_remote_log(payload: RemoteSyncPayload, _: str = Depends(verify_token)):
     lines = text.splitlines(keepends=True)
     if len(lines) > 5001:
         lines = [lines[0]] + lines[-5000:]
-    LOG_FILE.write_text("".join(lines), encoding="utf-8")
+    t_dir = get_tenant_dir(user["id"])
+    (t_dir / "traffic_log.csv").write_text("".join(lines), encoding="utf-8")
 
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    REMOTE_CFG_FILE.write_text(json.dumps({"log_url": url, "last_sync": now_str}), encoding="utf-8")
+    (t_dir / "remote_config.json").write_text(json.dumps({"log_url": url, "last_sync": now_str}), encoding="utf-8")
     return {"ok": True, "rows": len(lines) - 1, "last_sync": now_str}
 
 

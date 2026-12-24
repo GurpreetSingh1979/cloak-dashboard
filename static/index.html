@@ -20,11 +20,13 @@
       </div>
 
       <div class="topbar-actions">
+        <span id="userBadge" class="user-badge" hidden></span>
         <label class="live-toggle">
           <input id="chkAutoRefresh" type="checkbox" checked />
           <span class="pulse-dot"></span>
           <span>Live 5s</span>
         </label>
+        <button id="btnLoadDemo" class="btn btn-secondary" type="button">Load Demo Data</button>
         <button id="btnModeNormal" class="btn btn-success" type="button">Money Play</button>
         <button id="btnModeShield" class="btn btn-danger" type="button">Play Safe (Shield)</button>
         <label class="btn btn-secondary file-btn">
@@ -32,7 +34,7 @@
           <input id="logCsvInput" type="file" accept=".csv" hidden />
         </label>
         <button id="btnOpenRemoteModal" class="btn btn-outline" type="button">Remote Sync</button>
-        <button id="btnLogout" class="btn btn-ghost" type="button" hidden>Lock</button>
+        <button id="btnLogout" class="btn btn-ghost" type="button" hidden>Sign Out</button>
       </div>
     </header>
 
@@ -145,16 +147,32 @@
     </section>
   </div>
 
-  <!-- PIN Login Modal -->
-  <div id="pinModal" class="modal-backdrop" hidden>
+  <!-- Sign In / Sign Up Modal -->
+  <div id="authModal" class="modal-backdrop" hidden>
     <div class="modal">
-      <div class="modal-header"><h3>Unlock CloakPulse Dashboard</h3></div>
+      <div class="modal-header">
+        <h3 id="authTitle">Sign In to CloakPulse</h3>
+      </div>
       <div class="modal-body">
-        <p class="muted-text">Enter your dashboard PIN (default: <code>7788</code>).</p>
-        <form id="pinForm" class="stack-form">
-          <input id="pinInput" type="password" placeholder="Enter PIN" required />
-          <p id="pinError" class="text-bot" hidden></p>
-          <button type="submit" class="btn btn-primary">Unlock</button>
+        <div class="auth-tabs">
+          <button id="tabSignIn" type="button" class="auth-tab active">Sign In</button>
+          <button id="tabSignUp" type="button" class="auth-tab">Create Account</button>
+        </div>
+
+        <form id="loginForm" class="stack-form">
+          <input id="loginEmail" type="email" placeholder="Work Email" required />
+          <input id="loginPassword" type="password" placeholder="Password" required />
+          <p id="loginError" class="text-bot" hidden></p>
+          <button type="submit" class="btn btn-primary">Sign In</button>
+        </form>
+
+        <form id="signupForm" class="stack-form" hidden>
+          <input id="signupName" type="text" placeholder="Full Name" required />
+          <input id="signupCompany" type="text" placeholder="Company / Team Name (optional)" />
+          <input id="signupEmail" type="email" placeholder="Work Email" required />
+          <input id="signupPassword" type="password" minlength="6" placeholder="Password (min 6 chars)" required />
+          <p id="signupError" class="text-bot" hidden></p>
+          <button type="submit" class="btn btn-success">Create Free Account</button>
         </form>
       </div>
     </div>

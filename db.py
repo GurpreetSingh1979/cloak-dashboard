@@ -1,0 +1,86 @@
+import hashlib
+import hmac
+import os
+import secrets
+import sqlite3
+from datetime import datetime
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent
+DATA_DIR = BASE_DIR / "data"
+DB_PATH = DATA_DIR / "cloakpulse.db"
+SECRET_KEY = os.environ.get("APP_SECRET_KEY", "cloaker-live-dash-secret-2026")
+
+
+def get_conn() -> sqlite3.Connection:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def hash_password(password: str, salt: str | None = None) -> str:
+    salt = salt or secrets.token_hex(16)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000)
+    return f"{salt}${dk.hex()}"
+
+
+def verify_password(password: str, stored_hash: str) -> bool:
+    try:
+        salt, expected = stored_hash.split("$", 1)
+        return hmac.compare_digest(hash_password(password, salt).split("$", 1)[1], expected)
+    except ValueError:
+        return False
+
+
+def create_token(user_id: int, email: str, role: str) -> str:
+    payload = f"{user_id}:{email}:{role}"
+    sig = hmac.new(SECRET_KEY.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()
+    return f"{payload}:{sig}"
+
+
+def verify_token(token: str) -> dict | None:
+    if not token or token.count(":") != 3:
+        return None
+    uid_str, email, role, sig = token.split(":", 3)
+    payload = f"{uid_str}:{email}:{role}"
+    expected = hmac.new(SECRET_KEY.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(sig, expected):
+        return None
+    try:
+        return {"id": int(uid_str), "email": email, "role": role}
+    except ValueError:
+        return None
+
+
+def init_db() -> None:
+    conn = get_conn()
+    cur = conn.cursor()
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            email TEXT UNIQUE NOT NULL,
+            company TEXT DEFAULT '',
+            password_hash TEXT NOT NULL,
+            role TEXT NOT NULL DEFAULT 'client',
+            created_at TEXT NOT NULL
+        )
+    """)
+
+    # Seed default admin account if no users exist
+    cur.execute("SELECT COUNT(*) FROM users")
+    if cur.fetchone()[0] == 0:
+        cur.execute(
+            "INSERT INTO users (name, email, company, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                "Admin",
+                "admin@cloakpulse.io",
+                "CloakPulse HQ",
+                hash_password(os.environ.get("ADMIN_PASSWORD", "admin123")),
+                "admin",
+                datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            ),
+        )
+    conn.commit()
+    conn.close()

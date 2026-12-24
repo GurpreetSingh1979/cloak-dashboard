@@ -162,6 +162,39 @@ tbody tr:hover { background: rgba(255, 255, 255, 0.03); }
 .modal-body { padding: 16px; }
 .stack-form { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
 
+.user-badge {
+  background: rgba(59, 130, 246, 0.16);
+  color: #93c5fd;
+  border: 1px solid rgba(59, 130, 246, 0.3);
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.auth-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.auth-tab {
+  padding: 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.auth-tab.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+
 @media (max-width: 900px) {
   .charts-grid { grid-template-columns: 1fr; }
 }
