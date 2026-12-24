@@ -137,6 +137,27 @@ def me(user: dict = Depends(get_current_user)):
     return dict(row)
 
 
+@app.get("/api/public/stats")
+def public_stats():
+    conn = get_conn()
+    users_count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+    conn.close()
+    subnets_count = 0
+    isps_count = 0
+    if SEED_RULES_FILE.exists():
+        try:
+            r = json.loads(SEED_RULES_FILE.read_text(encoding="utf-8", errors="replace"))
+            subnets_count = len(r.get("blocked_subnets", []))
+            isps_count = len(r.get("blocked_isps", []))
+        except Exception:
+            pass
+    return {
+        "active_users": users_count,
+        "blocked_subnets": subnets_count,
+        "blocked_isps": isps_count,
+    }
+
+
 # ---------- Tenant Workspace Helpers ----------
 def default_rules() -> dict:
     return {

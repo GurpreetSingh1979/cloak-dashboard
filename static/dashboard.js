@@ -6,6 +6,16 @@ const state = {
 };
 
 const el = {
+  landingView: document.getElementById("landingView"),
+  dashboardView: document.getElementById("dashboardView"),
+  btnNavSignIn: document.getElementById("btnNavSignIn"),
+  btnNavSignUp: document.getElementById("btnNavSignUp"),
+  btnHeroSignIn: document.getElementById("btnHeroSignIn"),
+  btnHeroSignUp: document.getElementById("btnHeroSignUp"),
+  btnCloseAuth: document.getElementById("btnCloseAuth"),
+  pubActiveUsers: document.getElementById("pubActiveUsers"),
+  pubSubnets: document.getElementById("pubSubnets"),
+  pubIsps: document.getElementById("pubIsps"),
   userBadge: document.getElementById("userBadge"),
   chkAutoRefresh: document.getElementById("chkAutoRefresh"),
   btnLoadDemo: document.getElementById("btnLoadDemo"),
@@ -84,8 +94,28 @@ function logout() {
   state.user = null;
   localStorage.removeItem("cloak_dash_token");
   localStorage.removeItem("cloak_dash_user");
+  if (state.timer) clearInterval(state.timer);
   el.userBadge.hidden = true;
   el.btnLogout.hidden = true;
+  el.dashboardView.hidden = true;
+  el.landingView.hidden = false;
+  el.authModal.hidden = true;
+  loadPublicStats();
+}
+
+async function loadPublicStats() {
+  try {
+    const res = await fetch("/api/public/stats");
+    if (!res.ok) return;
+    const s = await res.json();
+    el.pubActiveUsers.textContent = `${s.active_users} Account${s.active_users === 1 ? "" : "s"}`;
+    if (s.blocked_subnets) el.pubSubnets.textContent = s.blocked_subnets.toLocaleString() + "+";
+    if (s.blocked_isps) el.pubIsps.textContent = s.blocked_isps.toLocaleString() + "+";
+  } catch {}
+}
+
+function openAuthModal(mode) {
+  setAuthTab(mode);
   el.authModal.hidden = false;
 }
 
@@ -197,6 +227,8 @@ async function refreshSummary() {
 
 async function bootDashboard() {
   el.authModal.hidden = true;
+  el.landingView.hidden = true;
+  el.dashboardView.hidden = false;
   el.btnLogout.hidden = false;
   if (state.user) {
     el.userBadge.textContent = `${state.user.name} (${state.user.email})`;
@@ -208,6 +240,16 @@ async function bootDashboard() {
     if (el.chkAutoRefresh.checked && state.token) refreshSummary().catch(() => {});
   }, 5000);
 }
+
+// Landing & Auth Modal Triggers
+el.btnNavSignIn.addEventListener("click", () => openAuthModal("login"));
+el.btnHeroSignIn.addEventListener("click", () => openAuthModal("login"));
+el.btnNavSignUp.addEventListener("click", () => openAuthModal("signup"));
+el.btnHeroSignUp.addEventListener("click", () => openAuthModal("signup"));
+el.btnCloseAuth.addEventListener("click", () => { el.authModal.hidden = true; });
+el.authModal.addEventListener("click", (e) => {
+  if (e.target === el.authModal) el.authModal.hidden = true;
+});
 
 // Auth Tabs & Forms
 function setAuthTab(mode) {
@@ -371,5 +413,8 @@ el.rotatorForm.addEventListener("submit", async (e) => {
 if (state.token) {
   bootDashboard().catch(logout);
 } else {
-  el.authModal.hidden = false;
+  el.dashboardView.hidden = true;
+  el.landingView.hidden = false;
+  el.authModal.hidden = true;
+  loadPublicStats();
 }

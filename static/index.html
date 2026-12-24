@@ -8,7 +8,82 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 </head>
 <body>
-  <div class="app-shell">
+  <!-- Public SaaS Landing Page (shown when logged out) -->
+  <div id="landingView" class="landing-shell">
+    <header class="landing-nav">
+      <div class="brand">
+        <div class="brand-icon">🛡</div>
+        <div>
+          <h1>CloakPulse</h1>
+          <p class="subtitle">Enterprise Traffic Cloaking &amp; Bot Defense</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button id="btnNavSignIn" class="btn btn-outline" type="button">Sign In</button>
+        <button id="btnNavSignUp" class="btn btn-primary" type="button">Start Free Account</button>
+      </div>
+    </header>
+
+    <section class="hero">
+      <span class="hero-pill">Sub-Millisecond (&lt;1ms) Pure-RAM Traffic Filtering</span>
+      <h2>Protect Your Ad Spend.<br />Filter Bots, Scrapers &amp; Reviewers in Real Time.</h2>
+      <p class="hero-desc">
+        CloakPulse inspects every incoming click before your offer loads — sending verified residential humans to your money pages while silently routing ad-network reviewers, datacenter IPs, and spy tools to your safe page.
+      </p>
+      <div class="hero-cta">
+        <button id="btnHeroSignUp" class="btn btn-primary btn-lg" type="button">Create Client Account</button>
+        <button id="btnHeroSignIn" class="btn btn-secondary btn-lg" type="button">Client Sign In</button>
+      </div>
+
+      <div class="trust-stats">
+        <div class="trust-card">
+          <strong id="pubActiveUsers">1+</strong>
+          <span>Active Media Buyers &amp; Teams</span>
+        </div>
+        <div class="trust-card">
+          <strong id="pubSubnets">2,400+</strong>
+          <span>Datacenter Subnets Blocked</span>
+        </div>
+        <div class="trust-card">
+          <strong id="pubIsps">130+</strong>
+          <span>Spy &amp; Hosting ASNs Filtered</span>
+        </div>
+        <div class="trust-card">
+          <strong>&lt; 1 ms</strong>
+          <span>Real-Time Decision Speed</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="features-section">
+      <h3>What This Dashboard Does</h3>
+      <div class="features-grid">
+        <div class="feature-card">
+          <h4>1. Live Human vs. Bot Stream</h4>
+          <p>Monitor every hit in real time with IP, Country, ISP/ASN, Device OS, TrafficJunky Site &amp; Spot ID, and exact block reason.</p>
+        </div>
+        <div class="feature-card">
+          <h4>2. 1-Click Shield &amp; Jitter Controls</h4>
+          <p>Switch instantly between <strong>Money Play</strong> and <strong>Play Safe (Shield)</strong>, update target countries, or enable stealth jitter cycles.</p>
+        </div>
+        <div class="feature-card">
+          <h4>3. Instant IP &amp; Subnet Blocking</h4>
+          <p>Spot suspicious datacenter traffic in the live feed and block its <code>/24</code> subnet or whitelist a test IP with a single click.</p>
+        </div>
+        <div class="feature-card">
+          <h4>4. Private Client Workspaces</h4>
+          <p>Every registered client gets an isolated dashboard with private rules, Money Page rotators, CSV uploads, and remote server sync.</p>
+        </div>
+      </div>
+    </section>
+
+    <footer class="landing-footer">
+      <p>CloakPulse Live &bull; Built for Performance Marketers &amp; Media Buyers</p>
+    </footer>
+  </div>
+
+  <!-- Authenticated Dashboard (hidden until signed in) -->
+  <div id="dashboardView" class="app-shell" hidden>
     <!-- Top Header -->
     <header class="topbar">
       <div class="brand">
@@ -152,6 +227,7 @@
     <div class="modal">
       <div class="modal-header">
         <h3 id="authTitle">Sign In to CloakPulse</h3>
+        <button id="btnCloseAuth" class="btn-icon" type="button" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body">
         <div class="auth-tabs">
