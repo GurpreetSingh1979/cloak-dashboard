@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CloakPulse — Live Traffic &amp; Cloaker Dashboard</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon">🛡</div>
+        <div>
+          <h1>CloakPulse Live</h1>
+          <p class="subtitle">Real-Time Cloaker Control, Bot Defense &amp; TrafficJunky Analytics</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <label class="live-toggle">
+          <input id="chkAutoRefresh" type="checkbox" checked />
+          <span class="pulse-dot"></span>
+          <span>Live 5s</span>
+        </label>
+        <button id="btnModeNormal" class="btn btn-success" type="button">Money Play</button>
+        <button id="btnModeShield" class="btn btn-danger" type="button">Play Safe (Shield)</button>
+        <label class="btn btn-secondary file-btn">
+          <span>+ Upload Log CSV</span>
+          <input id="logCsvInput" type="file" accept=".csv" hidden />
+        </label>
+        <button id="btnOpenRemoteModal" class="btn btn-outline" type="button">Remote Sync</button>
+        <button id="btnLogout" class="btn btn-ghost" type="button" hidden>Lock</button>
+      </div>
+    </header>
+
+    <!-- Campaign Controls Bar -->
+    <section class="controls-bar">
+      <div class="control-item">
+        <span class="control-label">Status</span>
+        <span id="statusPill" class="badge badge-human">MONEY PLAY ACTIVE</span>
+      </div>
+      <div class="control-item">
+        <label for="inpCountries">Target Countries</label>
+        <div class="inline-input">
+          <input id="inpCountries" type="text" placeholder="DE,US,AT" />
+          <button id="btnSaveCountries" class="btn btn-primary btn-sm" type="button">Save</button>
+        </div>
+      </div>
+      <div class="control-item">
+        <span class="control-label">Jitter Mode</span>
+        <button id="btnToggleJitter" class="btn btn-secondary btn-sm" type="button">OFF</button>
+      </div>
+      <div class="control-item">
+        <span class="control-label">Rules Loaded</span>
+        <span id="rulesSummaryText" class="muted-text">0 subnets &bull; 0 ISPs</span>
+      </div>
+      <div class="control-item">
+        <button id="btnOpenRotatorModal" class="btn btn-outline btn-sm" type="button">Money Pages &amp; Whitelist</button>
+      </div>
+    </section>
+
+    <!-- KPIs -->
+    <section class="kpi-grid">
+      <div class="kpi-card">
+        <span class="kpi-label">Total Hits</span>
+        <strong class="kpi-value" id="kpiTotal">0</strong>
+        <span class="kpi-sub" id="kpiUniqueIps">0 unique IPs</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Human (Money Page)</span>
+        <strong class="kpi-value text-human" id="kpiHumans">0</strong>
+        <span class="kpi-sub">Forwarded to offers</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Bots / Blocked (Safe)</span>
+        <strong class="kpi-value text-bot" id="kpiBots">0</strong>
+        <span class="kpi-sub">Sent to safe page</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Human Pass Rate</span>
+        <strong class="kpi-value text-accent" id="kpiPassRate">0%</strong>
+        <span class="kpi-sub">Clean residential traffic</span>
+      </div>
+    </section>
+
+    <!-- Charts -->
+    <section class="charts-grid">
+      <div class="panel">
+        <div class="panel-header"><h3>Hourly Traffic (Human vs Bot)</h3></div>
+        <div class="chart-box"><canvas id="chartTimeline"></canvas></div>
+      </div>
+      <div class="panel">
+        <div class="panel-header"><h3>Top Countries</h3></div>
+        <div class="chart-box"><canvas id="chartCountries"></canvas></div>
+      </div>
+      <div class="panel">
+        <div class="panel-header"><h3>Top Block Reasons</h3></div>
+        <div class="chart-box"><canvas id="chartReasons"></canvas></div>
+      </div>
+      <div class="panel">
+        <div class="panel-header"><h3>Top TrafficJunky Sites</h3></div>
+        <div class="chart-box"><canvas id="chartSites"></canvas></div>
+      </div>
+    </section>
+
+    <!-- Live Traffic Stream -->
+    <section class="panel table-panel">
+      <div class="table-toolbar">
+        <div>
+          <h3>Live Traffic Stream</h3>
+          <p id="streamCount" class="muted-text">Showing latest 0 hits</p>
+        </div>
+        <div class="filters-row">
+          <input id="searchStream" type="search" placeholder="Search IP, ISP, Site, Reason..." />
+          <select id="filterDecision">
+            <option value="ALL">All Decisions</option>
+            <option value="HUMAN">HUMAN Only</option>
+            <option value="BOT">BOT / Blocked Only</option>
+          </select>
+          <select id="filterCountry">
+            <option value="ALL">All Countries</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Decision</th>
+              <th>IP &amp; Country</th>
+              <th>ISP / ASN</th>
+              <th>Site / Spot</th>
+              <th>Reason / Destination</th>
+              <th>Quick Action</th>
+            </tr>
+          </thead>
+          <tbody id="streamBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <!-- PIN Login Modal -->
+  <div id="pinModal" class="modal-backdrop" hidden>
+    <div class="modal">
+      <div class="modal-header"><h3>Unlock CloakPulse Dashboard</h3></div>
+      <div class="modal-body">
+        <p class="muted-text">Enter your dashboard PIN (default: <code>7788</code>).</p>
+        <form id="pinForm" class="stack-form">
+          <input id="pinInput" type="password" placeholder="Enter PIN" required />
+          <p id="pinError" class="text-bot" hidden></p>
+          <button type="submit" class="btn btn-primary">Unlock</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Remote Sync Modal -->
+  <div id="remoteModal" class="modal-backdrop" hidden>
+    <div class="modal">
+      <div class="modal-header">
+        <h3>Sync Live Log from PHP Server</h3>
+        <button id="btnCloseRemote" class="btn-icon" type="button">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted-text">Paste the URL to your live server's <code>traffic_log.csv</code> (or upload a CSV directly).</p>
+        <form id="remoteForm" class="stack-form">
+          <input id="remoteUrlInput" type="url" placeholder="https://yourdomain.com/traffic_log.csv" required />
+          <p id="remoteStatus" class="muted-text"></p>
+          <button type="submit" class="btn btn-primary">Fetch &amp; Sync Now</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Money Pages & Whitelist Modal -->
+  <div id="rotatorModal" class="modal-backdrop" hidden>
+    <div class="modal">
+      <div class="modal-header">
+        <h3>Money Pages &amp; Whitelisted IPs</h3>
+        <button id="btnCloseRotator" class="btn-icon" type="button">&times;</button>
+      </div>
+      <div class="modal-body">
+        <form id="rotatorForm" class="stack-form">
+          <label>Money Page / Worker URLs (one per line)</label>
+          <textarea id="moneyPagesInput" rows="5"></textarea>
+          <label>Whitelisted IPs (one per line)</label>
+          <textarea id="whitelistIpsInput" rows="3"></textarea>
+          <button type="submit" class="btn btn-primary">Save Rules</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <script src="dashboard.js"></script>
+</body>
+</html>

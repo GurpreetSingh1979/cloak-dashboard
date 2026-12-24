@@ -1,0 +1,306 @@
+const state = {
+  token: localStorage.getItem("cloak_dash_token") || "",
+  charts: {},
+  timer: null,
+};
+
+const el = {
+  chkAutoRefresh: document.getElementById("chkAutoRefresh"),
+  btnModeNormal: document.getElementById("btnModeNormal"),
+  btnModeShield: document.getElementById("btnModeShield"),
+  logCsvInput: document.getElementById("logCsvInput"),
+  btnOpenRemoteModal: document.getElementById("btnOpenRemoteModal"),
+  btnLogout: document.getElementById("btnLogout"),
+  statusPill: document.getElementById("statusPill"),
+  inpCountries: document.getElementById("inpCountries"),
+  btnSaveCountries: document.getElementById("btnSaveCountries"),
+  btnToggleJitter: document.getElementById("btnToggleJitter"),
+  rulesSummaryText: document.getElementById("rulesSummaryText"),
+  btnOpenRotatorModal: document.getElementById("btnOpenRotatorModal"),
+  kpiTotal: document.getElementById("kpiTotal"),
+  kpiUniqueIps: document.getElementById("kpiUniqueIps"),
+  kpiHumans: document.getElementById("kpiHumans"),
+  kpiBots: document.getElementById("kpiBots"),
+  kpiPassRate: document.getElementById("kpiPassRate"),
+  searchStream: document.getElementById("searchStream"),
+  filterDecision: document.getElementById("filterDecision"),
+  filterCountry: document.getElementById("filterCountry"),
+  streamCount: document.getElementById("streamCount"),
+  streamBody: document.getElementById("streamBody"),
+  pinModal: document.getElementById("pinModal"),
+  pinForm: document.getElementById("pinForm"),
+  pinInput: document.getElementById("pinInput"),
+  pinError: document.getElementById("pinError"),
+  remoteModal: document.getElementById("remoteModal"),
+  btnCloseRemote: document.getElementById("btnCloseRemote"),
+  remoteForm: document.getElementById("remoteForm"),
+  remoteUrlInput: document.getElementById("remoteUrlInput"),
+  remoteStatus: document.getElementById("remoteStatus"),
+  rotatorModal: document.getElementById("rotatorModal"),
+  btnCloseRotator: document.getElementById("btnCloseRotator"),
+  rotatorForm: document.getElementById("rotatorForm"),
+  moneyPagesInput: document.getElementById("moneyPagesInput"),
+  whitelistIpsInput: document.getElementById("whitelistIpsInput"),
+};
+
+function esc(s) {
+  return String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+async function apiFetch(path, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  if (state.token) headers["Authorization"] = `Bearer ${state.token}`;
+  const res = await fetch(path, { ...options, headers });
+  if (res.status === 401) {
+    logout();
+    throw new Error("Session locked");
+  }
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: "Request failed" }));
+    throw new Error(err.detail || "Request failed");
+  }
+  return res;
+}
+
+function logout() {
+  state.token = "";
+  localStorage.removeItem("cloak_dash_token");
+  el.btnLogout.hidden = true;
+  el.pinModal.hidden = false;
+}
+
+function upsertChart(id, type, labels, datasets, horizontal = false) {
+  if (state.charts[id]) {
+    state.charts[id].data.labels = labels;
+    state.charts[id].data.datasets = datasets;
+    state.charts[id].update("none");
+    return;
+  }
+  const ctx = document.getElementById(id).getContext("2d");
+  state.charts[id] = new Chart(ctx, {
+    type,
+    data: { labels, datasets },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      indexAxis: horizontal ? "y" : "x",
+      plugins: { legend: { labels: { color: "#cbd5e1", font: { size: 11 } } } },
+      scales: {
+        x: { ticks: { color: "#94a3b8", font: { size: 10 } }, grid: { color: "#1e293b" } },
+        y: { ticks: { color: "#94a3b8", font: { size: 10 } }, grid: { color: "#1e293b" } },
+      },
+    },
+  });
+}
+
+async function loadRulesUI() {
+  const res = await apiFetch("/api/rules");
+  const r = await res.json();
+  el.inpCountries.value = r.target_country || "";
+  if (r.master_mode === "shield") {
+    el.statusPill.textContent = "SHIELD MODE (PLAY SAFE)";
+    el.statusPill.className = "badge badge-shield";
+  } else {
+    el.statusPill.textContent = "MONEY PLAY ACTIVE";
+    el.statusPill.className = "badge badge-human";
+  }
+  el.btnToggleJitter.textContent = r.jitter_enabled ? "ON (Stealth)" : "OFF";
+  el.btnToggleJitter.dataset.enabled = String(r.jitter_enabled);
+  el.rulesSummaryText.textContent = `${r.counts.subnets} subnets • ${r.counts.isps} ISPs • ${r.counts.referrers} refs`;
+  el.moneyPagesInput.value = (r.money_pages || []).join("\n");
+  el.whitelistIpsInput.value = (r.whitelist_ips || []).join("\n");
+}
+
+async function refreshSummary() {
+  if (!state.token) return;
+  const params = new URLSearchParams({
+    decision: el.filterDecision.value,
+    country: el.filterCountry.value,
+    search: el.searchStream.value,
+    limit: "100",
+  });
+  const res = await apiFetch(`/api/summary?${params.toString()}`);
+  const d = await res.json();
+
+  el.kpiTotal.textContent = d.kpis.total.toLocaleString();
+  el.kpiUniqueIps.textContent = `${d.kpis.unique_ips.toLocaleString()} unique IPs`;
+  el.kpiHumans.textContent = d.kpis.humans.toLocaleString();
+  el.kpiBots.textContent = d.kpis.bots.toLocaleString();
+  el.kpiPassRate.textContent = `${d.kpis.pass_rate}%`;
+
+  // Populate country filter
+  const curCountry = el.filterCountry.value;
+  el.filterCountry.innerHTML = `<option value="ALL">All Countries</option>` +
+    d.countries_list.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
+  el.filterCountry.value = d.countries_list.includes(curCountry) ? curCountry : "ALL";
+
+  // Charts
+  upsertChart("chartTimeline", "bar", d.timeline.map((t) => t.hour), [
+    { label: "Human", data: d.timeline.map((t) => t.human), backgroundColor: "#10b981" },
+    { label: "Bot / Blocked", data: d.timeline.map((t) => t.bot), backgroundColor: "#ef4444" },
+  ]);
+  upsertChart("chartCountries", "bar", d.top_countries.map((c) => c.country), [
+    { label: "Total", data: d.top_countries.map((c) => c.total), backgroundColor: "#3b82f6" },
+    { label: "Human", data: d.top_countries.map((c) => c.human), backgroundColor: "#10b981" },
+  ]);
+  upsertChart("chartReasons", "bar", d.top_reasons.map((r) => r.reason), [
+    { label: "Blocked Hits", data: d.top_reasons.map((r) => r.count), backgroundColor: "#f59e0b" },
+  ], true);
+  upsertChart("chartSites", "bar", d.top_sites.map((s) => s.site), [
+    { label: "Human", data: d.top_sites.map((s) => s.human), backgroundColor: "#10b981" },
+    { label: "Bot", data: d.top_sites.map((s) => s.bot), backgroundColor: "#ef4444" },
+  ]);
+
+  // Table
+  el.streamCount.textContent = `Showing latest ${d.rows.length} of ${d.kpis.total.toLocaleString()} hits`;
+  el.streamBody.innerHTML = d.rows.map((r) => {
+    const badge = r.decision === "HUMAN"
+      ? `<span class="badge badge-human">HUMAN</span>`
+      : `<span class="badge badge-bot">BOT</span>`;
+    return `
+      <tr>
+        <td class="mono">${esc(r.timestamp)}</td>
+        <td>${badge}</td>
+        <td><span class="mono">${esc(r.ip)}</span><br/><span class="muted-text">${esc(r.country)} • ${esc(r.device_os)}</span></td>
+        <td>${esc(r.isp)}</td>
+        <td><strong>${esc(r.site)}</strong><br/><span class="muted-text">Spot: ${esc(r.spot_id)}</span></td>
+        <td>${esc(r.reason)}</td>
+        <td>
+          <div class="inline-input">
+            <button class="btn btn-secondary btn-sm" data-quick="subnet" data-val="${esc(r.ip)}">Block /24</button>
+            <button class="btn btn-secondary btn-sm" data-quick="whitelist" data-val="${esc(r.ip)}">Allow IP</button>
+          </div>
+        </td>
+      </tr>`;
+  }).join("");
+}
+
+async function bootDashboard() {
+  el.pinModal.hidden = true;
+  el.btnLogout.hidden = false;
+  await Promise.all([loadRulesUI(), refreshSummary()]);
+  if (state.timer) clearInterval(state.timer);
+  state.timer = setInterval(() => {
+    if (el.chkAutoRefresh.checked && state.token) refreshSummary().catch(() => {});
+  }, 5000);
+}
+
+// Events
+el.pinForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  el.pinError.hidden = true;
+  try {
+    const res = await fetch("/api/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pin: el.pinInput.value }),
+    });
+    if (!res.ok) throw new Error("Invalid PIN");
+    const data = await res.json();
+    state.token = data.token;
+    localStorage.setItem("cloak_dash_token", data.token);
+    el.pinInput.value = "";
+    await bootDashboard();
+  } catch (err) {
+    el.pinError.textContent = err.message;
+    el.pinError.hidden = false;
+  }
+});
+
+el.btnLogout.addEventListener("click", logout);
+
+el.btnModeNormal.addEventListener("click", async () => {
+  await apiFetch("/api/rules", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ master_mode: "normal" }) });
+  await loadRulesUI();
+});
+
+el.btnModeShield.addEventListener("click", async () => {
+  await apiFetch("/api/rules", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ master_mode: "shield" }) });
+  await loadRulesUI();
+});
+
+el.btnSaveCountries.addEventListener("click", async () => {
+  await apiFetch("/api/rules", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ target_country: el.inpCountries.value }) });
+  await loadRulesUI();
+});
+
+el.btnToggleJitter.addEventListener("click", async () => {
+  const nextVal = el.btnToggleJitter.dataset.enabled !== "true";
+  await apiFetch("/api/rules", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jitter_enabled: nextVal }) });
+  await loadRulesUI();
+});
+
+el.logCsvInput.addEventListener("change", async (e) => {
+  const f = e.target.files?.[0];
+  e.target.value = "";
+  if (!f) return;
+  const fd = new FormData();
+  fd.append("file", f);
+  await apiFetch("/api/logs/upload", { method: "POST", body: fd });
+  await refreshSummary();
+});
+
+el.streamBody.addEventListener("click", async (e) => {
+  const btn = e.target.closest("[data-quick]");
+  if (!btn) return;
+  await apiFetch("/api/rules/quick-action", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ kind: btn.dataset.quick, value: btn.dataset.val }),
+  });
+  await loadRulesUI();
+});
+
+el.searchStream.addEventListener("input", refreshSummary);
+el.filterDecision.addEventListener("change", refreshSummary);
+el.filterCountry.addEventListener("change", refreshSummary);
+
+el.btnOpenRemoteModal.addEventListener("click", async () => {
+  el.remoteModal.hidden = false;
+  const cfg = await (await apiFetch("/api/remote/config")).json();
+  el.remoteUrlInput.value = cfg.log_url || "";
+  el.remoteStatus.textContent = cfg.last_sync ? `Last sync: ${cfg.last_sync}` : "";
+});
+el.btnCloseRemote.addEventListener("click", () => { el.remoteModal.hidden = true; });
+el.remoteForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  el.remoteStatus.textContent = "Syncing...";
+  try {
+    const res = await apiFetch("/api/remote/sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ log_url: el.remoteUrlInput.value }),
+    });
+    const d = await res.json();
+    el.remoteStatus.textContent = `Synced ${d.rows} rows at ${d.last_sync}`;
+    await refreshSummary();
+  } catch (err) {
+    el.remoteStatus.textContent = err.message;
+  }
+});
+
+el.btnOpenRotatorModal.addEventListener("click", () => { el.rotatorModal.hidden = false; });
+el.btnCloseRotator.addEventListener("click", () => { el.rotatorModal.hidden = true; });
+el.rotatorForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  await apiFetch("/api/rules", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      money_pages: el.moneyPagesInput.value.split("\n"),
+      whitelist_ips: el.whitelistIpsInput.value.split("\n"),
+    }),
+  });
+  el.rotatorModal.hidden = true;
+  await loadRulesUI();
+});
+
+if (state.token) {
+  bootDashboard().catch(logout);
+} else {
+  el.pinModal.hidden = false;
+}
