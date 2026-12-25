@@ -314,14 +314,6 @@
         </label>
         <button id="btnModeNormal" class="btn btn-success" type="button">Money Play</button>
         <button id="btnModeShield" class="btn btn-danger" type="button">Play Safe (Shield)</button>
-        <label class="btn btn-secondary file-btn">
-          <span>+ Upload Log CSV</span>
-          <input id="logCsvInput" type="file" accept=".csv" hidden />
-        </label>
-        <button id="btnAdminUsers" class="btn btn-outline" type="button" hidden>
-          Client Approvals <span id="badgePendingUsers" class="badge badge-bot" style="margin-left:6px;" hidden>0</span>
-        </button>
-        <button id="btnOpenRemoteModal" class="btn btn-outline" type="button">Remote Sync</button>
         <button id="btnLogout" class="btn btn-ghost" type="button" hidden>Sign Out</button>
       </div>
     </header>
@@ -349,6 +341,13 @@
       <div class="control-item">
         <span class="control-label">Rules Loaded</span>
         <span id="rulesSummaryText" class="muted-text">0 subnets &bull; 0 ISPs</span>
+      </div>
+      <div class="control-item">
+        <span class="control-label">Campaign Link</span>
+        <div class="inline-input">
+          <input id="inpCampaignLink" type="text" readonly style="width:240px;" />
+          <button id="btnCopyCampaignLink" class="btn btn-primary btn-sm" type="button">Copy</button>
+        </div>
       </div>
       <div class="control-item">
         <button id="btnOpenRotatorModal" class="btn btn-outline btn-sm" type="button">Safe &amp; Money Pages</button>

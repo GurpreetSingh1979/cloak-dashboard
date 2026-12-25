@@ -1,26 +1,29 @@
 import csv
 import json
 import os
+import random
 import re
 import shutil
 import smtplib
+import time
 import urllib.request
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
+from email.message import EmailMessage
+from pathlib import Path
+from typing import Optional
+from urllib.parse import parse_qs, urlparse
+
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, Request, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from pydantic import BaseModel
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
 
 def now_ist_str() -> str:
     return datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST")
-from email.message import EmailMessage
-from pathlib import Path
-from typing import Optional
-from urllib.parse import parse_qs, urlparse
-
-from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, UploadFile
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from db import create_token, get_conn, hash_password, init_db, verify_password, verify_token
@@ -727,6 +730,186 @@ def sync_remote_log(payload: RemoteSyncPayload, user: dict = Depends(get_current
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     (t_dir / "remote_config.json").write_text(json.dumps({"log_url": url, "last_sync": now_str}), encoding="utf-8")
     return {"ok": True, "rows": len(lines) - 1, "last_sync": now_str}
+
+
+# ---------- Live Cloaker Campaign Endpoint (/c/{client_id}) ----------
+_MASTER_DEFENSE_CACHE: dict | None = None
+_JITTER_STATE: dict[int, dict] = {}
+
+
+def _get_master_defense() -> dict:
+    global _MASTER_DEFENSE_CACHE
+    if _MASTER_DEFENSE_CACHE is None:
+        if SEED_RULES_FILE.exists():
+            _MASTER_DEFENSE_CACHE = json.loads(SEED_RULES_FILE.read_text(encoding="utf-8", errors="replace"))
+        else:
+            _MASTER_DEFENSE_CACHE = {}
+    return _MASTER_DEFENSE_CACHE
+
+
+def _append_tenant_log(user_id: int, row: list[str]) -> None:
+    log_f = get_tenant_dir(user_id) / "traffic_log.csv"
+    write_header = not log_f.exists() or log_f.stat().st_size == 0
+    with log_f.open("a", encoding="utf-8", newline="") as f:
+        writer = csv.writer(f)
+        if write_header:
+            writer.writerow([
+                "Timestamp", "Decision", "IP", "Country", "ISP", "Reason",
+                "Referer", "Request_URI", "Sec_Fetch_Site", "X_Requested_With",
+                "User_Agent", "Site", "Spot_ID", "Device_OS",
+            ])
+        writer.writerow(row)
+
+
+def _serve_safe_or_redirect(target: str) -> RedirectResponse | HTMLResponse:
+    t = (target or "index.html").strip()
+    if t.startswith(("http://", "https://")):
+        return RedirectResponse(url=t, status_code=302)
+    return HTMLResponse(
+        content="<!DOCTYPE html><html><head><meta charset='utf-8'><title>Welcome</title></head>"
+                "<body style='font-family:sans-serif;max-width:720px;margin:40px auto;padding:20px;'>"
+                "<h1>Welcome</h1><p>Thank you for visiting our page.</p></body></html>",
+        status_code=200,
+    )
+
+
+def _detect_os(ua: str) -> str:
+    u = ua.lower()
+    if "windows" in u:
+        return "Windows"
+    if "android" in u:
+        return "Android"
+    if "iphone" in u or "ipad" in u or "ios" in u:
+        return "iOS"
+    if "mac os" in u or "macintosh" in u:
+        return "macOS"
+    if "linux" in u:
+        return "Linux"
+    return "Unknown"
+
+
+@app.get("/c/{client_id}")
+def cloak_campaign_hit(client_id: int, request: Request):
+    conn = get_conn()
+    u = conn.execute("SELECT id, status, allowed_countries, expires_at FROM users WHERE id = ? AND role != 'admin'", (client_id,)).fetchone()
+    conn.close()
+    if not u or u["status"] != "active":
+        return _serve_safe_or_redirect("index.html")
+
+    rules = load_rules(client_id)
+    master = _get_master_defense()
+
+    safe_page = rules.get("safe_page") or "index.html"
+    money_pages = rules.get("money_pages") or []
+    whitelist = set(rules.get("whitelist_ips") or [])
+
+    forwarded = request.headers.get("x-forwarded-for", "")
+    visitor_ip = (
+        request.headers.get("cf-connecting-ip")
+        or request.headers.get("x-real-ip")
+        or (forwarded.split(",")[0].strip() if forwarded else "")
+        or (request.client.host if request.client else "127.0.0.1")
+    )
+    ua = request.headers.get("user-agent", "")
+    ua_low = ua.lower()
+    referer = request.headers.get("referer", "(Direct)")
+    sec_fetch = request.headers.get("sec-fetch-site", "N/A")
+    x_req = request.headers.get("x-requested-with", "N/A")
+    req_uri = str(request.url.path) + (f"?{request.url.query}" if request.url.query else "")
+    qs = request.query_params
+    site = qs.get("Site") or qs.get("site") or "N/A"
+    spot_id = qs.get("Spot_ID") or qs.get("spot") or "N/A"
+    device_os = _detect_os(ua)
+    ts = datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S")
+
+    country = (request.headers.get("cf-ipcountry") or request.headers.get("x-country-code") or "XX").strip().upper()
+    isp_name = "Unknown"
+
+    def log_and_route(decision: str, reason: str, target_url: str):
+        _append_tenant_log(client_id, [
+            ts, decision, visitor_ip, country, isp_name, reason,
+            referer, req_uri, sec_fetch, x_req, ua, site, spot_id, device_os,
+        ])
+        return _serve_safe_or_redirect(target_url)
+
+    # 1. Whitelist bypass
+    if visitor_ip in whitelist and money_pages:
+        return log_and_route("HUMAN", "Whitelisted IP", random.choice(money_pages))
+
+    # 2. Master Shield mode
+    if rules.get("master_mode") == "shield":
+        return log_and_route("BOT", "Master Shield Mode", safe_page)
+
+    # 3. User-Agent & Headless checks
+    if len(ua) < 15:
+        return log_and_route("BOT", "Invalid User-Agent", safe_page)
+    for b_ua in set((rules.get("blocked_user_agents") or []) + (master.get("blocked_user_agents") or [])):
+        if b_ua and b_ua.lower() in ua_low:
+            return log_and_route("BOT", f"Known Scraper ({b_ua})", safe_page)
+
+    # 4. Datacenter subnet checks
+    for subnet in set((rules.get("blocked_subnets") or []) + (master.get("blocked_subnets") or [])):
+        if subnet and visitor_ip.startswith(subnet):
+            return log_and_route("BOT", f"Datacenter Subnet ({subnet}*)", safe_page)
+
+    # 5. Referrer checks
+    ref_low = referer.lower()
+    for b_ref in set((rules.get("blocked_referrers") or []) + (master.get("blocked_referrers") or [])):
+        if b_ref and b_ref.lower() in ref_low:
+            return log_and_route("BOT", f"Blocked Referrer ({b_ref})", safe_page)
+
+    # 6. Geo & ISP lookup (if country header missing)
+    if country in {"", "XX"} and visitor_ip not in {"127.0.0.1", "::1"}:
+        try:
+            res = urllib.request.urlopen(
+                f"http://ip-api.com/json/{visitor_ip}?fields=status,countryCode,isp,org,hosting,proxy",
+                timeout=1,
+            ).read().decode("utf-8", errors="replace")
+            ip_info = json.loads(res)
+            if ip_info.get("status") == "success":
+                country = (ip_info.get("countryCode") or "XX").upper()
+                isp_name = f"{ip_info.get('isp', '')} {ip_info.get('org', '')}".strip() or "Unknown"
+                if ip_info.get("hosting") or ip_info.get("proxy"):
+                    return log_and_route("BOT", "Hosting/Proxy Flag", safe_page)
+        except Exception:
+            pass
+
+    isp_low = isp_name.lower()
+    for kw in set((rules.get("blocked_isps") or []) + (master.get("blocked_isps") or [])):
+        if kw and kw.lower() in isp_low:
+            return log_and_route("BOT", f"Blocked ISP ({kw})", safe_page)
+
+    # 7. Target Country enforcement
+    allowed_raw = (u["allowed_countries"] or "").strip().upper()
+    if allowed_raw == "NONE":
+        return log_and_route("BOT", "All Countries Rejected by Admin", safe_page)
+    target_str = rules.get("target_country") or ""
+    allowed_targets = [c.strip().upper() for c in target_str.split(",") if c.strip()]
+    if allowed_raw:
+        plan_set = {c.strip().upper() for c in allowed_raw.split(",") if c.strip()}
+        allowed_targets = [c for c in allowed_targets if c in plan_set] or list(plan_set)
+    if allowed_targets and country not in {"", "XX"} and country not in allowed_targets:
+        return log_and_route("BOT", f"Foreign Geo Block ({country})", safe_page)
+
+    # 8. Jitter Mode
+    if rules.get("jitter_enabled"):
+        now_t = time.time()
+        st = _JITTER_STATE.get(client_id)
+        if not st or now_t >= st["until"]:
+            min_s = int(rules.get("jitter_min_seconds", 72))
+            max_s = max(min_s, int(rules.get("jitter_max_seconds", 132)))
+            ratio = int(rules.get("jitter_safe_ratio_pct", 30))
+            is_safe = random.randint(1, 100) <= ratio
+            st = {"safe": is_safe, "until": now_t + random.randint(min_s, max_s)}
+            _JITTER_STATE[client_id] = st
+        if st["safe"]:
+            return log_and_route("BOT", "Jitter Safe Cycle", safe_page)
+
+    # 9. Human verified -> Money Page
+    if not money_pages:
+        return log_and_route("BOT", "No Money Page Configured", safe_page)
+    chosen = random.choice(money_pages)
+    return log_and_route("HUMAN", f"Delivered -> {chosen}", chosen)
 
 
 # ---------- Static UI ----------

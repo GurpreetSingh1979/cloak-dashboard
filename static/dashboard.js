@@ -35,8 +35,8 @@ const el = {
   chkAutoRefresh: document.getElementById("chkAutoRefresh"),
   btnModeNormal: document.getElementById("btnModeNormal"),
   btnModeShield: document.getElementById("btnModeShield"),
-  logCsvInput: document.getElementById("logCsvInput"),
-  btnOpenRemoteModal: document.getElementById("btnOpenRemoteModal"),
+  inpCampaignLink: document.getElementById("inpCampaignLink"),
+  btnCopyCampaignLink: document.getElementById("btnCopyCampaignLink"),
   btnAdminUsers: document.getElementById("btnAdminUsers"),
   badgePendingUsers: document.getElementById("badgePendingUsers"),
   adminUsersModal: document.getElementById("adminUsersModal"),
@@ -415,6 +415,9 @@ async function bootDashboard() {
       ? `Inspecting: ${state.user.name} (${state.user.email})`
       : `${state.user.name} (${state.user.email})`;
     el.userBadge.hidden = false;
+    if (el.inpCampaignLink) {
+      el.inpCampaignLink.value = `${window.location.origin}/c/${state.user.id}?Site={site_name}&Spot_ID={spot_id}`;
+    }
   }
   await Promise.all([loadRulesUI(), refreshSummary()]);
   state.timer = setInterval(() => {
@@ -681,15 +684,14 @@ if (el.btnSaveJitter) {
   });
 }
 
-el.logCsvInput.addEventListener("change", async (e) => {
-  const f = e.target.files?.[0];
-  e.target.value = "";
-  if (!f) return;
-  const fd = new FormData();
-  fd.append("file", f);
-  await apiFetch("/api/logs/upload", { method: "POST", body: fd });
-  await refreshSummary();
-});
+if (el.btnCopyCampaignLink) {
+  el.btnCopyCampaignLink.addEventListener("click", async () => {
+    if (!el.inpCampaignLink?.value) return;
+    await navigator.clipboard.writeText(el.inpCampaignLink.value).catch(() => {});
+    el.btnCopyCampaignLink.textContent = "Copied!";
+    setTimeout(() => { el.btnCopyCampaignLink.textContent = "Copy"; }, 1500);
+  });
+}
 
 el.streamBody.addEventListener("click", async (e) => {
   const btn = e.target.closest("[data-quick]");
@@ -706,12 +708,14 @@ el.searchStream.addEventListener("input", refreshSummary);
 el.filterDecision.addEventListener("change", refreshSummary);
 el.filterCountry.addEventListener("change", refreshSummary);
 
-el.btnOpenRemoteModal.addEventListener("click", async () => {
-  el.remoteModal.hidden = false;
-  const cfg = await (await apiFetch("/api/remote/config")).json();
-  el.remoteUrlInput.value = cfg.log_url || "";
-  el.remoteStatus.textContent = cfg.last_sync ? `Last sync: ${cfg.last_sync}` : "";
-});
+if (el.btnOpenRemoteModal) {
+  el.btnOpenRemoteModal.addEventListener("click", async () => {
+    el.remoteModal.hidden = false;
+    const cfg = await (await apiFetch("/api/remote/config")).json();
+    el.remoteUrlInput.value = cfg.log_url || "";
+    el.remoteStatus.textContent = cfg.last_sync ? `Last sync: ${cfg.last_sync}` : "";
+  });
+}
 el.btnCloseRemote.addEventListener("click", () => { el.remoteModal.hidden = true; });
 el.remoteForm.addEventListener("submit", async (e) => {
   e.preventDefault();
