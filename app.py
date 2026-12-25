@@ -579,3 +579,9 @@ def serve_css():
 @app.get("/dashboard.js")
 def serve_js():
     return FileResponse(STATIC_DIR / "dashboard.js")
+
+
+@app.get("/favicon.svg")
+@app.get("/favicon.ico")
+def serve_favicon():
+    return FileResponse(STATIC_DIR / "favicon.svg", media_type="image/svg+xml")
