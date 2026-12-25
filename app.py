@@ -202,7 +202,7 @@ def login(payload: LoginPayload):
         raise HTTPException(status_code=403, detail=f"Your subscription expired on {row['expires_at']}. Please contact admin to renew.")
 
     now_str = now_ist_str()
-    conn.execute("UPDATE users SET last_login_at = ? WHERE id = ?", (now_str, row["id"]))
+    conn.execute("UPDATE users SET last_login_at = ?, is_online = 1 WHERE id = ?", (now_str, row["id"]))
     conn.commit()
     conn.close()
 
@@ -223,7 +223,7 @@ def login(payload: LoginPayload):
 @app.post("/api/logout")
 def logout_endpoint(user: dict = Depends(get_current_user)):
     conn = get_conn()
-    conn.execute("UPDATE users SET last_logout_at = ? WHERE id = ?", (now_ist_str(), user["id"]))
+    conn.execute("UPDATE users SET last_logout_at = ?, is_online = 0 WHERE id = ?", (now_ist_str(), user["id"]))
     conn.commit()
     conn.close()
     return {"ok": True}
@@ -286,7 +286,7 @@ def list_users(user: dict = Depends(get_current_user)):
     rows = [
         dict(r)
         for r in conn.execute(
-            "SELECT id, name, email, company, plan, role, status, expires_at, allowed_countries, last_login_at, last_logout_at, created_at FROM users WHERE role != 'admin' ORDER BY id DESC"
+            "SELECT id, name, email, company, plan, role, status, expires_at, allowed_countries, last_login_at, last_logout_at, is_online, created_at FROM users WHERE role != 'admin' ORDER BY id DESC"
         ).fetchall()
     ]
     conn.close()

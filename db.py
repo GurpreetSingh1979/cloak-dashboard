@@ -70,6 +70,7 @@ def init_db() -> None:
             allowed_countries TEXT DEFAULT '',
             last_login_at TEXT DEFAULT '',
             last_logout_at TEXT DEFAULT '',
+            is_online INTEGER DEFAULT 0,
             created_at TEXT NOT NULL
         )
     """)
@@ -88,6 +89,8 @@ def init_db() -> None:
         cur.execute("ALTER TABLE users ADD COLUMN last_login_at TEXT DEFAULT ''")
     if "last_logout_at" not in cols:
         cur.execute("ALTER TABLE users ADD COLUMN last_logout_at TEXT DEFAULT ''")
+    if "is_online" not in cols:
+        cur.execute("ALTER TABLE users ADD COLUMN is_online INTEGER DEFAULT 0")
 
     # Seed default admin account if no users exist
     cur.execute("SELECT COUNT(*) FROM users")

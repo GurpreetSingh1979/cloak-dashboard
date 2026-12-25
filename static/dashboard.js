@@ -326,6 +326,9 @@ async function loadAdminUsers() {
       const expText = u.expires_at ? `Exp: ${esc(u.expires_at)}` : "No expiry";
       const lastLogin = u.last_login_at ? esc(u.last_login_at) : "Never";
       const lastLogout = u.last_logout_at ? esc(u.last_logout_at) : "—";
+      const sessionBadge = u.is_online
+        ? `<span class="badge badge-human" style="margin-top:4px;">Login</span>`
+        : `<span class="badge badge-bot" style="margin-top:4px;">Logout</span>`;
       const CORE_COUNTRIES = ["DE", "AT", "CH", "US", "AU"];
       const rawAllowed = (u.allowed_countries || "").trim().toUpperCase();
       const allowedList = rawAllowed === "NONE"
@@ -344,7 +347,8 @@ async function loadAdminUsers() {
           <td>
             <strong>${esc(u.name)}</strong> (${esc(u.company || "No Company")})<br/>
             <span class="muted-text">${esc(u.email)}</span><br/>
-            <span class="mono muted-text">In: ${lastLogin} &bull; Out: ${lastLogout}</span>
+            <span class="mono muted-text">In: ${lastLogin} &bull; Out: ${lastLogout}</span><br/>
+            ${sessionBadge}
           </td>
           <td>
             <strong>${esc(u.plan || "1 Month ($49)")}</strong><br/>
