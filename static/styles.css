@@ -383,9 +383,47 @@ tbody tr:hover { background: rgba(255, 255, 255, 0.03); }
 
 .landing-footer {
   margin-top: 48px;
-  padding-top: 18px;
+  padding-top: 22px;
   border-top: 1px solid var(--border);
-  text-align: center;
   color: var(--muted);
   font-size: 0.82rem;
+}
+
+.footer-grid {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr 1fr;
+  gap: 16px;
+  align-items: start;
+}
+
+.footer-grid strong {
+  color: var(--text);
+  display: block;
+  margin-bottom: 4px;
+}
+
+.footer-grid p {
+  margin: 2px 0;
+}
+
+.footer-grid a {
+  color: #60a5fa;
+  text-decoration: none;
+}
+
+.footer-grid a:hover {
+  text-decoration: underline;
+}
+
+.footer-right {
+  text-align: right;
+}
+
+@media (max-width: 900px) {
+  .footer-grid {
+    grid-template-columns: 1fr;
+  }
+  .footer-right {
+    text-align: left;
+  }
 }
