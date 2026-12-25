@@ -88,11 +88,18 @@ def send_admin_notification(name: str, email: str, company: str) -> tuple[bool, 
                     "subject": subject,
                     "text": body,
                 }).encode("utf-8"),
-                headers={"Authorization": f"Bearer {resend_key}", "Content-Type": "application/json"},
+                headers={
+                    "Authorization": f"Bearer {resend_key}",
+                    "Content-Type": "application/json",
+                    "User-Agent": "CloakPulse/1.0",
+                },
                 method="POST",
             )
             urllib.request.urlopen(req, timeout=10).read()
             return True, "Sent via Resend"
+        except urllib.error.HTTPError as exc:
+            err_body = exc.read().decode("utf-8", errors="replace")
+            return False, f"Resend HTTP {exc.code}: {err_body}"
         except Exception as exc:
             return False, f"Resend error: {exc}"
 
