@@ -64,34 +64,62 @@ class LoginPayload(BaseModel):
     password: str
 
 
-def send_admin_notification(name: str, email: str, company: str) -> bool:
+def send_admin_notification(name: str, email: str, company: str) -> tuple[bool, str]:
+    resend_key = os.environ.get("RESEND_API_KEY", "").strip()
+    notify_to = os.environ.get("ADMIN_NOTIFY_EMAIL", os.environ.get("SMTP_USER", "")).strip()
+
+    subject = f"[CloakPulse] New Client Signup Pending Activation: {name}"
+    body = (
+        f"A new client registered on CloakPulse and is waiting for your activation:\n\n"
+        f"Name: {name}\n"
+        f"Email: {email}\n"
+        f"Company: {company or 'N/A'}\n"
+        f"Time: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n\n"
+        f"Sign in as Admin on your dashboard and open 'Client Approvals' to Activate or Reject this account."
+    )
+
+    if resend_key and notify_to:
+        try:
+            req = urllib.request.Request(
+                "https://api.resend.com/emails",
+                data=json.dumps({
+                    "from": os.environ.get("RESEND_FROM", "CloakPulse <onboarding@resend.dev>"),
+                    "to": [notify_to],
+                    "subject": subject,
+                    "text": body,
+                }).encode("utf-8"),
+                headers={"Authorization": f"Bearer {resend_key}", "Content-Type": "application/json"},
+                method="POST",
+            )
+            urllib.request.urlopen(req, timeout=10).read()
+            return True, "Sent via Resend"
+        except Exception as exc:
+            return False, f"Resend error: {exc}"
+
     smtp_host = os.environ.get("SMTP_HOST", "").strip()
     smtp_port = int(os.environ.get("SMTP_PORT", "587"))
     smtp_user = os.environ.get("SMTP_USER", "").strip()
     smtp_pass = os.environ.get("SMTP_PASSWORD", "").strip()
-    notify_to = os.environ.get("ADMIN_NOTIFY_EMAIL", smtp_user).strip()
     if not (smtp_host and smtp_user and smtp_pass and notify_to):
-        return False
+        return False, "Missing SMTP_HOST / SMTP_USER / SMTP_PASSWORD / ADMIN_NOTIFY_EMAIL"
     try:
         msg = EmailMessage()
-        msg["Subject"] = f"[CloakPulse] New Client Signup Pending Activation: {name}"
+        msg["Subject"] = subject
         msg["From"] = smtp_user
         msg["To"] = notify_to
-        msg.set_content(
-            f"A new client registered on CloakPulse and is waiting for your activation:\n\n"
-            f"Name: {name}\n"
-            f"Email: {email}\n"
-            f"Company: {company or 'N/A'}\n"
-            f"Time: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n\n"
-            f"Sign in as Admin on your dashboard and open 'Client Approvals' to Activate or Reject this account."
-        )
-        with smtplib.SMTP(smtp_host, smtp_port, timeout=10) as server:
-            server.starttls()
-            server.login(smtp_user, smtp_pass)
-            server.send_message(msg)
-        return True
-    except Exception:
-        return False
+        msg.set_content(body)
+        if smtp_port == 465:
+            with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=10) as server:
+                server.login(smtp_user, smtp_pass)
+                server.send_message(msg)
+        else:
+            with smtplib.SMTP(smtp_host, smtp_port, timeout=10) as server:
+                server.starttls()
+                server.login(smtp_user, smtp_pass)
+                server.send_message(msg)
+        return True, "Sent via SMTP"
+    except Exception as exc:
+        return False, f"SMTP error: {exc}"
 
 
 @app.post("/api/signup")
@@ -125,7 +153,7 @@ def signup(payload: SignUpPayload):
     get_tenant_dir(user_id, seed_if_admin=False)
     save_rules(user_id, default_rules())
 
-    notified = send_admin_notification(name, email, company)
+    notified, notify_detail = send_admin_notification(name, email, company)
     return {
         "pending": True,
         "notified": notified,
@@ -228,6 +256,14 @@ def set_user_status(user_id: int, payload: UserStatusPayload, user: dict = Depen
     conn.commit()
     conn.close()
     return {"ok": True, "user_id": user_id, "status": new_status}
+
+
+@app.post("/api/admin/test-email")
+def admin_test_email(user: dict = Depends(get_current_user)):
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Admin access required")
+    ok, detail = send_admin_notification("Test Client", "test@example.com", "CloakPulse Test")
+    return {"ok": ok, "detail": detail}
 
 
 # ---------- Tenant Workspace Helpers ----------
