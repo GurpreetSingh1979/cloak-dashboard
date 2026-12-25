@@ -33,7 +33,6 @@ const el = {
   btnBackToAdmin: document.getElementById("btnBackToAdmin"),
   userBadge: document.getElementById("userBadge"),
   chkAutoRefresh: document.getElementById("chkAutoRefresh"),
-  btnLoadDemo: document.getElementById("btnLoadDemo"),
   btnModeNormal: document.getElementById("btnModeNormal"),
   btnModeShield: document.getElementById("btnModeShield"),
   logCsvInput: document.getElementById("logCsvInput"),
@@ -603,11 +602,6 @@ el.btnBackToAdmin.addEventListener("click", async () => {
   state.user = state.adminBackup.user;
   state.adminBackup = null;
   await bootDashboard();
-});
-
-el.btnLoadDemo.addEventListener("click", async () => {
-  await apiFetch("/api/load-demo", { method: "POST" });
-  await Promise.all([loadRulesUI(), refreshSummary()]);
 });
 
 el.btnLogout.addEventListener("click", logout);
