@@ -6,7 +6,13 @@ import shutil
 import smtplib
 import urllib.request
 from collections import Counter, defaultdict
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def now_ist_str() -> str:
+    return datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST")
 from email.message import EmailMessage
 from pathlib import Path
 from typing import Optional
@@ -195,7 +201,7 @@ def login(payload: LoginPayload):
         conn.close()
         raise HTTPException(status_code=403, detail=f"Your subscription expired on {row['expires_at']}. Please contact admin to renew.")
 
-    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    now_str = now_ist_str()
     conn.execute("UPDATE users SET last_login_at = ? WHERE id = ?", (now_str, row["id"]))
     conn.commit()
     conn.close()
@@ -212,6 +218,15 @@ def login(payload: LoginPayload):
             "role": row["role"],
         },
     }
+
+
+@app.post("/api/logout")
+def logout_endpoint(user: dict = Depends(get_current_user)):
+    conn = get_conn()
+    conn.execute("UPDATE users SET last_logout_at = ? WHERE id = ?", (now_ist_str(), user["id"]))
+    conn.commit()
+    conn.close()
+    return {"ok": True}
 
 
 @app.get("/api/me")
@@ -271,7 +286,7 @@ def list_users(user: dict = Depends(get_current_user)):
     rows = [
         dict(r)
         for r in conn.execute(
-            "SELECT id, name, email, company, plan, role, status, expires_at, allowed_countries, last_login_at, created_at FROM users WHERE role != 'admin' ORDER BY id DESC"
+            "SELECT id, name, email, company, plan, role, status, expires_at, allowed_countries, last_login_at, last_logout_at, created_at FROM users WHERE role != 'admin' ORDER BY id DESC"
         ).fetchall()
     ]
     conn.close()

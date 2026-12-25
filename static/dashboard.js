@@ -112,6 +112,12 @@ async function apiFetch(path, options = {}) {
 }
 
 function logout() {
+  if (state.token && !state.adminBackup) {
+    fetch("/api/logout", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${state.token}` },
+    }).catch(() => {});
+  }
   state.token = "";
   state.user = null;
   state.adminBackup = null;
@@ -318,7 +324,8 @@ async function loadAdminUsers() {
         ? `<span class="badge badge-shield">SHIELD</span>`
         : `<span class="badge badge-human">MONEY</span>`;
       const expText = u.expires_at ? `Exp: ${esc(u.expires_at)}` : "No expiry";
-      const lastLogin = u.last_login_at ? `Last login: ${esc(u.last_login_at)}` : "Never logged in";
+      const lastLogin = u.last_login_at ? esc(u.last_login_at) : "Never";
+      const lastLogout = u.last_logout_at ? esc(u.last_logout_at) : "—";
       const CORE_COUNTRIES = ["DE", "AT", "CH", "US", "AU"];
       const rawAllowed = (u.allowed_countries || "").trim().toUpperCase();
       const allowedList = rawAllowed === "NONE"
@@ -336,7 +343,8 @@ async function loadAdminUsers() {
         <tr>
           <td>
             <strong>${esc(u.name)}</strong> (${esc(u.company || "No Company")})<br/>
-            <span class="muted-text">${esc(u.email)} &bull; ${lastLogin}</span>
+            <span class="muted-text">${esc(u.email)}</span><br/>
+            <span class="mono muted-text">In: ${lastLogin} &bull; Out: ${lastLogout}</span>
           </td>
           <td>
             <strong>${esc(u.plan || "1 Month ($49)")}</strong><br/>
