@@ -256,11 +256,18 @@
         <span class="control-label">Status</span>
         <span id="statusPill" class="badge badge-human">MONEY PLAY ACTIVE</span>
       </div>
-      <div class="control-item">
+      <div class="control-item control-countries">
         <label for="inpCountries">Target Countries</label>
         <div class="inline-input">
-          <input id="inpCountries" type="text" placeholder="DE,US,AT" />
+          <input id="inpCountries" type="text" placeholder="DE,AT,CH,US,AU" />
           <button id="btnSaveCountries" class="btn btn-primary btn-sm" type="button">Save</button>
+        </div>
+        <div class="country-chips" id="countryChips">
+          <button type="button" class="country-chip" data-cc="DE">DE &middot; Germany</button>
+          <button type="button" class="country-chip" data-cc="AT">AT &middot; Austria</button>
+          <button type="button" class="country-chip" data-cc="CH">CH &middot; Switzerland</button>
+          <button type="button" class="country-chip" data-cc="US">US &middot; USA</button>
+          <button type="button" class="country-chip" data-cc="AU">AU &middot; Australia</button>
         </div>
       </div>
       <div class="control-item">

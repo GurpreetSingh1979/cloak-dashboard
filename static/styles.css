@@ -83,6 +83,23 @@ body {
 }
 
 .control-item { display: flex; align-items: center; gap: 8px; font-size: 0.84rem; }
+.control-countries { flex-wrap: wrap; }
+.country-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.country-chip {
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.country-chip.active {
+  background: rgba(59, 130, 246, 0.2);
+  border-color: var(--primary);
+  color: #93c5fd;
+}
 .control-label, label { color: var(--muted); font-size: 0.78rem; font-weight: 600; }
 .inline-input { display: flex; gap: 6px; }
 

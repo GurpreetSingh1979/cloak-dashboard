@@ -152,10 +152,23 @@ function upsertChart(id, type, labels, datasets, horizontal = false) {
   });
 }
 
+function syncCountryChips() {
+  const active = new Set(
+    (el.inpCountries.value || "")
+      .split(",")
+      .map((s) => s.trim().toUpperCase())
+      .filter(Boolean)
+  );
+  document.querySelectorAll(".country-chip").forEach((chip) => {
+    chip.classList.toggle("active", active.has(chip.dataset.cc));
+  });
+}
+
 async function loadRulesUI() {
   const res = await apiFetch("/api/rules");
   const r = await res.json();
   el.inpCountries.value = r.target_country || "";
+  syncCountryChips();
   if (r.master_mode === "shield") {
     el.statusPill.textContent = "SHIELD MODE (PLAY SAFE)";
     el.statusPill.className = "badge badge-shield";
@@ -433,6 +446,23 @@ el.btnModeShield.addEventListener("click", async () => {
   await apiFetch("/api/rules", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ master_mode: "shield" }) });
   await loadRulesUI();
 });
+
+document.querySelectorAll(".country-chip").forEach((chip) => {
+  chip.addEventListener("click", () => {
+    const code = chip.dataset.cc;
+    const list = (el.inpCountries.value || "")
+      .split(",")
+      .map((s) => s.trim().toUpperCase())
+      .filter(Boolean);
+    const idx = list.indexOf(code);
+    if (idx >= 0) list.splice(idx, 1);
+    else list.push(code);
+    el.inpCountries.value = list.join(",");
+    syncCountryChips();
+  });
+});
+
+el.inpCountries.addEventListener("input", syncCountryChips);
 
 el.btnSaveCountries.addEventListener("click", async () => {
   await apiFetch("/api/rules", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ target_country: el.inpCountries.value }) });
