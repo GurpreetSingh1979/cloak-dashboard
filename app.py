@@ -351,16 +351,19 @@ def renew_user(user_id: int, user: dict = Depends(get_current_user)):
 def set_user_countries(user_id: int, payload: UserCountriesPayload, user: dict = Depends(get_current_user)):
     if user["role"] != "admin":
         raise HTTPException(status_code=403, detail="Admin access required")
-    codes = [c.strip().upper() for c in payload.allowed_countries.split(",") if c.strip()]
-    clean = ",".join(dict.fromkeys(codes))
+    raw = payload.allowed_countries.strip().upper()
+    if raw == "NONE":
+        clean = "NONE"
+    else:
+        codes = [c.strip().upper() for c in raw.split(",") if c.strip() and c.strip().upper() != "NONE"]
+        clean = ",".join(dict.fromkeys(codes))
     conn = get_conn()
     conn.execute("UPDATE users SET allowed_countries = ? WHERE id = ? AND role != 'admin'", (clean, user_id))
     conn.commit()
     conn.close()
-    if clean:
-        rules = load_rules(user_id)
-        rules["target_country"] = clean
-        save_rules(user_id, rules)
+    rules = load_rules(user_id)
+    rules["target_country"] = "" if clean == "NONE" else clean
+    save_rules(user_id, rules)
     return {"ok": True, "allowed_countries": clean}
 
 
@@ -590,6 +593,8 @@ def update_rules(payload: RulesUpdatePayload, user: dict = Depends(get_current_u
         u_row = conn.execute("SELECT allowed_countries FROM users WHERE id = ?", (user["id"],)).fetchone()
         conn.close()
         allowed_str = (u_row["allowed_countries"] if u_row else "") or ""
+        if allowed_str == "NONE":
+            raise HTTPException(status_code=403, detail="All countries are currently rejected by Admin")
         if allowed_str:
             allowed_set = {c.strip().upper() for c in allowed_str.split(",") if c.strip()}
             requested = [c for c in requested if c in allowed_set]

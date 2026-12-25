@@ -186,14 +186,19 @@ async function loadRulesUI() {
   const res = await apiFetch("/api/rules");
   const r = await res.json();
   el.inpCountries.value = r.target_country || "";
-  const allowedSet = r.allowed_countries
-    ? new Set(r.allowed_countries.split(",").map((s) => s.trim().toUpperCase()).filter(Boolean))
-    : null;
+  const isNone = (r.allowed_countries || "").toUpperCase() === "NONE";
+  const allowedSet = isNone
+    ? new Set()
+    : r.allowed_countries
+      ? new Set(r.allowed_countries.split(",").map((s) => s.trim().toUpperCase()).filter(Boolean))
+      : null;
   document.querySelectorAll(".country-chip").forEach((chip) => {
-    const blocked = allowedSet && !allowedSet.has(chip.dataset.cc);
+    const blocked = isNone || (allowedSet && !allowedSet.has(chip.dataset.cc));
     chip.disabled = Boolean(blocked);
     chip.style.opacity = blocked ? "0.35" : "1";
-    chip.title = blocked ? `Restricted by Admin (Allowed: ${r.allowed_countries})` : "";
+    chip.title = isNone
+      ? "Country access disabled by Admin"
+      : blocked ? `Rejected by Admin (Allowed: ${r.allowed_countries})` : "";
   });
   syncCountryChips();
   if (r.master_mode === "shield") {
@@ -315,7 +320,19 @@ async function loadAdminUsers() {
         : `<span class="badge badge-human">MONEY</span>`;
       const expText = u.expires_at ? `Exp: ${esc(u.expires_at)}` : "No expiry";
       const lastLogin = u.last_login_at ? `Last login: ${esc(u.last_login_at)}` : "Never logged in";
-      const allowedTxt = u.allowed_countries ? esc(u.allowed_countries) : "All Countries";
+      const CORE_COUNTRIES = ["DE", "AT", "CH", "US", "AU"];
+      const rawAllowed = (u.allowed_countries || "").trim().toUpperCase();
+      const allowedList = rawAllowed === "NONE"
+        ? []
+        : rawAllowed
+          ? rawAllowed.split(",").map((s) => s.trim()).filter(Boolean)
+          : [...CORE_COUNTRIES];
+
+      const countryPillsHtml = CORE_COUNTRIES.map((cc) => {
+        const isAllowed = allowedList.includes(cc);
+        return `<button type="button" class="country-chip ${isAllowed ? "active" : ""}" data-adm-cc="${cc}" data-uid="${u.id}" data-curr="${esc(allowedList.join(","))}" title="${isAllowed ? "Allowed (click to Reject)" : "Rejected (click to Allow)"}">${cc}</button>`;
+      }).join("");
+
       return `
         <tr>
           <td>
@@ -331,8 +348,11 @@ async function loadAdminUsers() {
             ${modeBadge} <span class="muted-text">${esc(u.target_country || "None")}</span>
           </td>
           <td>
-            <span class="mono">${allowedTxt}</span><br/>
-            <button class="btn btn-secondary btn-sm" style="margin-top:4px;" data-user-countries="${u.id}" data-curr="${esc(u.allowed_countries || "")}">Set Countries</button>
+            <div class="country-chips" style="margin-bottom:4px;">${countryPillsHtml}</div>
+            <div class="inline-input">
+              <button type="button" class="btn btn-secondary btn-sm" data-adm-cc-all="${u.id}">Allow All</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-adm-cc-none="${u.id}">Reject All</button>
+            </div>
           </td>
           <td>${badge}</td>
           <td>
@@ -524,17 +544,38 @@ el.admClientsBody.addEventListener("click", async (e) => {
     await loadAdminUsers();
     return;
   }
-  const countryBtn = e.target.closest("[data-user-countries]");
-  if (countryBtn) {
-    const val = window.prompt(
-      "Enter allowed country codes (e.g. DE,AT,CH,US,AU) or leave blank for All Countries:",
-      countryBtn.dataset.curr || ""
-    );
-    if (val === null) return;
-    await apiFetch(`/api/admin/users/${countryBtn.dataset.userCountries}/countries`, {
+  const ccBtn = e.target.closest("[data-adm-cc]");
+  if (ccBtn) {
+    const cc = ccBtn.dataset.admCc;
+    const list = (ccBtn.dataset.curr || "").split(",").map((s) => s.trim()).filter(Boolean);
+    const idx = list.indexOf(cc);
+    if (idx >= 0) list.splice(idx, 1);
+    else list.push(cc);
+    const nextVal = list.length ? list.join(",") : "NONE";
+    await apiFetch(`/api/admin/users/${ccBtn.dataset.uid}/countries`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ allowed_countries: val }),
+      body: JSON.stringify({ allowed_countries: nextVal }),
+    });
+    await loadAdminUsers();
+    return;
+  }
+  const ccAllBtn = e.target.closest("[data-adm-cc-all]");
+  if (ccAllBtn) {
+    await apiFetch(`/api/admin/users/${ccAllBtn.dataset.admCcAll}/countries`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ allowed_countries: "DE,AT,CH,US,AU" }),
+    });
+    await loadAdminUsers();
+    return;
+  }
+  const ccNoneBtn = e.target.closest("[data-adm-cc-none]");
+  if (ccNoneBtn) {
+    await apiFetch(`/api/admin/users/${ccNoneBtn.dataset.admCcNone}/countries`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ allowed_countries: "NONE" }),
     });
     await loadAdminUsers();
     return;
