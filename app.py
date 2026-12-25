@@ -16,7 +16,7 @@ from urllib.parse import parse_qs, urlparse
 
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from pydantic import BaseModel
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -413,9 +413,12 @@ def default_rules() -> dict:
         "last_updated": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "master_mode": "normal",
         "target_country": "DE,US,AT",
+        "device_filter": "ALL",
         "delivery_mode": "redirect",
         "safe_page": "index.html",
         "jitter_enabled": False,
+        "jitter_min_seconds": 72,
+        "jitter_max_seconds": 132,
         "jitter_safe_ratio_pct": 30,
         "money_pages": [],
         "blocked_subnets": [],
@@ -424,6 +427,55 @@ def default_rules() -> dict:
         "blocked_user_agents": [],
         "whitelist_ips": [],
     }
+
+
+def _campaigns_file(user_id: int) -> Path:
+    return get_tenant_dir(user_id) / "campaigns.json"
+
+
+def list_campaigns(user_id: int) -> list[dict]:
+    cf = _campaigns_file(user_id)
+    if cf.exists():
+        data = json.loads(cf.read_text(encoding="utf-8", errors="replace"))
+        if data:
+            return data
+    # Initialize default campaign from blocked_rules.json
+    base = load_rules(user_id)
+    default_camp = {
+        "id": "default",
+        "name": "Main Campaign",
+        "rules": base,
+    }
+    cf.write_text(json.dumps([default_camp], indent=4), encoding="utf-8")
+    return [default_camp]
+
+
+def save_campaigns(user_id: int, camps: list[dict]) -> None:
+    _campaigns_file(user_id).write_text(json.dumps(camps, indent=4), encoding="utf-8")
+
+
+def get_campaign_rules(user_id: int, camp_id: str = "default") -> dict:
+    camps = list_campaigns(user_id)
+    for c in camps:
+        if c["id"] == camp_id:
+            return c["rules"]
+    return camps[0]["rules"]
+
+
+def save_campaign_rules(user_id: int, camp_id: str, rules: dict) -> None:
+    rules["last_updated"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    camps = list_campaigns(user_id)
+    updated = False
+    for c in camps:
+        if c["id"] == camp_id:
+            c["rules"] = rules
+            updated = True
+            break
+    if not updated:
+        camps.append({"id": camp_id, "name": camp_id, "rules": rules})
+    save_campaigns(user_id, camps)
+    if camp_id == "default":
+        save_rules(user_id, rules)
 
 
 def get_tenant_dir(user_id: int, seed_if_admin: bool = False) -> Path:
@@ -566,16 +618,41 @@ def load_demo(user: dict = Depends(get_current_user)):
 
 
 # ---------- Rules & Controls ----------
+class CampaignCreatePayload(BaseModel):
+    name: str
+
+
+@app.get("/api/campaigns")
+def api_list_campaigns(user: dict = Depends(get_current_user)):
+    camps = list_campaigns(user["id"])
+    return [{"id": c["id"], "name": c["name"]} for c in camps]
+
+
+@app.post("/api/campaigns")
+def api_create_campaign(payload: CampaignCreatePayload, user: dict = Depends(get_current_user)):
+    name = payload.name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Campaign name is required")
+    camps = list_campaigns(user["id"])
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "camp"
+    camp_id = f"{slug}-{len(camps) + 1}"
+    camps.append({"id": camp_id, "name": name, "rules": default_rules()})
+    save_campaigns(user["id"], camps)
+    return {"id": camp_id, "name": name}
+
+
 @app.get("/api/rules")
-def get_rules(user: dict = Depends(get_current_user)):
-    rules = load_rules(user["id"])
+def get_rules(camp_id: str = Query("default"), user: dict = Depends(get_current_user)):
+    rules = get_campaign_rules(user["id"], camp_id)
     conn = get_conn()
     u_row = conn.execute("SELECT allowed_countries FROM users WHERE id = ?", (user["id"],)).fetchone()
     conn.close()
     allowed = (u_row["allowed_countries"] if u_row else "") or ""
     return {
+        "camp_id": camp_id,
         "master_mode": rules.get("master_mode", "normal"),
         "target_country": rules.get("target_country", "DE,US,AT"),
+        "device_filter": rules.get("device_filter", "ALL"),
         "allowed_countries": allowed,
         "delivery_mode": rules.get("delivery_mode", "redirect"),
         "safe_page": rules.get("safe_page", "index.html"),
@@ -596,8 +673,10 @@ def get_rules(user: dict = Depends(get_current_user)):
 
 
 class RulesUpdatePayload(BaseModel):
+    camp_id: str = "default"
     master_mode: Optional[str] = None
     target_country: Optional[str] = None
+    device_filter: Optional[str] = None
     delivery_mode: Optional[str] = None
     safe_page: Optional[str] = None
     jitter_enabled: Optional[bool] = None
@@ -610,9 +689,13 @@ class RulesUpdatePayload(BaseModel):
 
 @app.post("/api/rules")
 def update_rules(payload: RulesUpdatePayload, user: dict = Depends(get_current_user)):
-    rules = load_rules(user["id"])
+    rules = get_campaign_rules(user["id"], payload.camp_id)
     if payload.master_mode is not None:
         rules["master_mode"] = payload.master_mode
+    if payload.device_filter is not None:
+        df = payload.device_filter.strip().upper()
+        if df in {"ALL", "DESKTOP", "MOBILE"}:
+            rules["device_filter"] = df
     if payload.target_country is not None:
         requested = [c.strip().upper() for c in payload.target_country.split(",") if c.strip()]
         conn = get_conn()
@@ -643,7 +726,7 @@ def update_rules(payload: RulesUpdatePayload, user: dict = Depends(get_current_u
         rules["money_pages"] = [u.strip() for u in payload.money_pages if u.strip()]
     if payload.whitelist_ips is not None:
         rules["whitelist_ips"] = [ip.strip() for ip in payload.whitelist_ips if ip.strip()]
-    save_rules(user["id"], rules)
+    save_campaign_rules(user["id"], payload.camp_id, rules)
     return {"ok": True, "last_updated": rules["last_updated"]}
 
 
@@ -788,77 +871,72 @@ def _detect_os(ua: str) -> str:
     return "Unknown"
 
 
-@app.get("/c/{client_id}")
-def cloak_campaign_hit(client_id: int, request: Request):
+def _evaluate_cloak(
+    client_id: int,
+    camp_id: str,
+    visitor_ip: str,
+    ua: str,
+    referer: str,
+    sec_fetch: str,
+    x_req: str,
+    req_uri: str,
+    site: str,
+    spot_id: str,
+    header_country: str = "XX",
+) -> tuple[str, str, str]:
     conn = get_conn()
     u = conn.execute("SELECT id, status, allowed_countries, expires_at FROM users WHERE id = ? AND role != 'admin'", (client_id,)).fetchone()
     conn.close()
     if not u or u["status"] != "active":
-        return _serve_safe_or_redirect("index.html")
+        return "BOT", "Inactive Account", "index.html"
 
-    rules = load_rules(client_id)
+    rules = get_campaign_rules(client_id, camp_id)
     master = _get_master_defense()
 
     safe_page = rules.get("safe_page") or "index.html"
     money_pages = rules.get("money_pages") or []
     whitelist = set(rules.get("whitelist_ips") or [])
-
-    forwarded = request.headers.get("x-forwarded-for", "")
-    visitor_ip = (
-        request.headers.get("cf-connecting-ip")
-        or request.headers.get("x-real-ip")
-        or (forwarded.split(",")[0].strip() if forwarded else "")
-        or (request.client.host if request.client else "127.0.0.1")
-    )
-    ua = request.headers.get("user-agent", "")
     ua_low = ua.lower()
-    referer = request.headers.get("referer", "(Direct)")
-    sec_fetch = request.headers.get("sec-fetch-site", "N/A")
-    x_req = request.headers.get("x-requested-with", "N/A")
-    req_uri = str(request.url.path) + (f"?{request.url.query}" if request.url.query else "")
-    qs = request.query_params
-    site = qs.get("Site") or qs.get("site") or "N/A"
-    spot_id = qs.get("Spot_ID") or qs.get("spot") or "N/A"
     device_os = _detect_os(ua)
+    is_mobile = device_os in {"Android", "iOS"}
     ts = datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S")
-
-    country = (request.headers.get("cf-ipcountry") or request.headers.get("x-country-code") or "XX").strip().upper()
+    country = (header_country or "XX").strip().upper()
     isp_name = "Unknown"
 
-    def log_and_route(decision: str, reason: str, target_url: str):
+    def log_res(decision: str, reason: str, target_url: str) -> tuple[str, str, str]:
         _append_tenant_log(client_id, [
             ts, decision, visitor_ip, country, isp_name, reason,
             referer, req_uri, sec_fetch, x_req, ua, site, spot_id, device_os,
         ])
-        return _serve_safe_or_redirect(target_url)
+        return decision, reason, target_url
 
-    # 1. Whitelist bypass
     if visitor_ip in whitelist and money_pages:
-        return log_and_route("HUMAN", "Whitelisted IP", random.choice(money_pages))
+        return log_res("HUMAN", "Whitelisted IP", random.choice(money_pages))
 
-    # 2. Master Shield mode
     if rules.get("master_mode") == "shield":
-        return log_and_route("BOT", "Master Shield Mode", safe_page)
+        return log_res("BOT", "Master Shield Mode", safe_page)
 
-    # 3. User-Agent & Headless checks
     if len(ua) < 15:
-        return log_and_route("BOT", "Invalid User-Agent", safe_page)
+        return log_res("BOT", "Invalid User-Agent", safe_page)
     for b_ua in set((rules.get("blocked_user_agents") or []) + (master.get("blocked_user_agents") or [])):
         if b_ua and b_ua.lower() in ua_low:
-            return log_and_route("BOT", f"Known Scraper ({b_ua})", safe_page)
+            return log_res("BOT", f"Known Scraper ({b_ua})", safe_page)
 
-    # 4. Datacenter subnet checks
+    device_filter = (rules.get("device_filter") or "ALL").upper()
+    if device_filter == "DESKTOP" and is_mobile:
+        return log_res("BOT", f"Device Filter (Mobile blocked, {device_os})", safe_page)
+    if device_filter == "MOBILE" and not is_mobile:
+        return log_res("BOT", f"Device Filter (Desktop blocked, {device_os})", safe_page)
+
     for subnet in set((rules.get("blocked_subnets") or []) + (master.get("blocked_subnets") or [])):
         if subnet and visitor_ip.startswith(subnet):
-            return log_and_route("BOT", f"Datacenter Subnet ({subnet}*)", safe_page)
+            return log_res("BOT", f"Datacenter Subnet ({subnet}*)", safe_page)
 
-    # 5. Referrer checks
     ref_low = referer.lower()
     for b_ref in set((rules.get("blocked_referrers") or []) + (master.get("blocked_referrers") or [])):
         if b_ref and b_ref.lower() in ref_low:
-            return log_and_route("BOT", f"Blocked Referrer ({b_ref})", safe_page)
+            return log_res("BOT", f"Blocked Referrer ({b_ref})", safe_page)
 
-    # 6. Geo & ISP lookup (if country header missing)
     if country in {"", "XX"} and visitor_ip not in {"127.0.0.1", "::1"}:
         try:
             res = urllib.request.urlopen(
@@ -870,28 +948,26 @@ def cloak_campaign_hit(client_id: int, request: Request):
                 country = (ip_info.get("countryCode") or "XX").upper()
                 isp_name = f"{ip_info.get('isp', '')} {ip_info.get('org', '')}".strip() or "Unknown"
                 if ip_info.get("hosting") or ip_info.get("proxy"):
-                    return log_and_route("BOT", "Hosting/Proxy Flag", safe_page)
+                    return log_res("BOT", "Hosting/Proxy Flag", safe_page)
         except Exception:
             pass
 
     isp_low = isp_name.lower()
     for kw in set((rules.get("blocked_isps") or []) + (master.get("blocked_isps") or [])):
         if kw and kw.lower() in isp_low:
-            return log_and_route("BOT", f"Blocked ISP ({kw})", safe_page)
+            return log_res("BOT", f"Blocked ISP ({kw})", safe_page)
 
-    # 7. Target Country enforcement
     allowed_raw = (u["allowed_countries"] or "").strip().upper()
     if allowed_raw == "NONE":
-        return log_and_route("BOT", "All Countries Rejected by Admin", safe_page)
+        return log_res("BOT", "All Countries Rejected by Admin", safe_page)
     target_str = rules.get("target_country") or ""
     allowed_targets = [c.strip().upper() for c in target_str.split(",") if c.strip()]
     if allowed_raw:
         plan_set = {c.strip().upper() for c in allowed_raw.split(",") if c.strip()}
         allowed_targets = [c for c in allowed_targets if c in plan_set] or list(plan_set)
     if allowed_targets and country not in {"", "XX"} and country not in allowed_targets:
-        return log_and_route("BOT", f"Foreign Geo Block ({country})", safe_page)
+        return log_res("BOT", f"Foreign Geo Block ({country})", safe_page)
 
-    # 8. Jitter Mode
     if rules.get("jitter_enabled"):
         now_t = time.time()
         st = _JITTER_STATE.get(client_id)
@@ -903,13 +979,101 @@ def cloak_campaign_hit(client_id: int, request: Request):
             st = {"safe": is_safe, "until": now_t + random.randint(min_s, max_s)}
             _JITTER_STATE[client_id] = st
         if st["safe"]:
-            return log_and_route("BOT", "Jitter Safe Cycle", safe_page)
+            return log_res("BOT", "Jitter Safe Cycle", safe_page)
 
-    # 9. Human verified -> Money Page
     if not money_pages:
-        return log_and_route("BOT", "No Money Page Configured", safe_page)
+        return log_res("BOT", "No Money Page Configured", safe_page)
     chosen = random.choice(money_pages)
-    return log_and_route("HUMAN", f"Delivered -> {chosen}", chosen)
+    return log_res("HUMAN", f"Delivered [{camp_id}] -> {chosen}", chosen)
+
+
+@app.get("/c/{client_id}")
+@app.get("/c/{client_id}/{camp_id}")
+def cloak_campaign_hit(client_id: int, request: Request, camp_id: str = "default"):
+    forwarded = request.headers.get("x-forwarded-for", "")
+    visitor_ip = (
+        request.headers.get("cf-connecting-ip")
+        or request.headers.get("x-real-ip")
+        or (forwarded.split(",")[0].strip() if forwarded else "")
+        or (request.client.host if request.client else "127.0.0.1")
+    )
+    qs = request.query_params
+    _, _, target_url = _evaluate_cloak(
+        client_id=client_id,
+        camp_id=camp_id,
+        visitor_ip=visitor_ip,
+        ua=request.headers.get("user-agent", ""),
+        referer=request.headers.get("referer", "(Direct)"),
+        sec_fetch=request.headers.get("sec-fetch-site", "N/A"),
+        x_req=request.headers.get("x-requested-with", "N/A"),
+        req_uri=str(request.url.path) + (f"?{request.url.query}" if request.url.query else ""),
+        site=qs.get("Site") or qs.get("site") or "N/A",
+        spot_id=qs.get("Spot_ID") or qs.get("spot") or "N/A",
+        header_country=request.headers.get("cf-ipcountry") or request.headers.get("x-country-code") or "XX",
+    )
+    return _serve_safe_or_redirect(target_url)
+
+
+@app.get("/api/cloak-check/{client_id}/{camp_id}")
+def cloak_check_json(client_id: int, camp_id: str, request: Request):
+    qs = request.query_params
+    decision, reason, target_url = _evaluate_cloak(
+        client_id=client_id,
+        camp_id=camp_id,
+        visitor_ip=qs.get("ip", "127.0.0.1"),
+        ua=qs.get("ua", ""),
+        referer=qs.get("ref", "(Direct)"),
+        sec_fetch="N/A",
+        x_req="N/A",
+        req_uri=qs.get("uri", "/"),
+        site=qs.get("Site") or qs.get("site") or "N/A",
+        spot_id=qs.get("Spot_ID") or qs.get("spot") or "N/A",
+        header_country=qs.get("cc", "XX"),
+    )
+    return {"decision": decision, "reason": reason, "target": target_url}
+
+
+@app.get("/api/connector-php")
+def download_connector_php(request: Request, camp_id: str = Query("default"), user: dict = Depends(get_current_user)):
+    origin = str(request.base_url).rstrip("/")
+    php_code = f"""<?php
+// CloakPulse Custom Domain Connector (Campaign: {camp_id})
+@error_reporting(0);
+$ip = $_SERVER['HTTP_CF_CONNECTING_IP'] ?? ($_SERVER['HTTP_X_REAL_IP'] ?? ($_SERVER['HTTP_X_FORWARDED_FOR'] ?? ($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1')));
+if (strpos($ip, ',') !== false) {{ $ip = trim(explode(',', $ip)[0]); }}
+$cc = $_SERVER['HTTP_CF_IPCOUNTRY'] ?? ($_SERVER['HTTP_X_COUNTRY_CODE'] ?? 'XX');
+$qs = http_build_query([
+    'ip' => $ip,
+    'cc' => $cc,
+    'ua' => $_SERVER['HTTP_USER_AGENT'] ?? '',
+    'ref' => $_SERVER['HTTP_REFERER'] ?? '(Direct)',
+    'uri' => $_SERVER['REQUEST_URI'] ?? '/',
+    'Site' => $_GET['Site'] ?? ($_GET['site'] ?? 'N/A'),
+    'Spot_ID' => $_GET['Spot_ID'] ?? ($_GET['spot'] ?? 'N/A'),
+]);
+$api = "{origin}/api/cloak-check/{user['id']}/{camp_id}?" . $qs;
+$ch = curl_init($api);
+curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+curl_setopt($ch, CURLOPT_TIMEOUT, 2);
+$res = curl_exec($ch);
+curl_close($ch);
+$data = $res ? json_decode($res, true) : null;
+$target = $data['target'] ?? 'index.html';
+if (strpos($target, 'http://') === 0 || strpos($target, 'https://') === 0) {{
+    header('Location: ' . $target, true, 302);
+    exit;
+}}
+if (file_exists(__DIR__ . '/' . $target)) {{
+    include(__DIR__ . '/' . $target);
+}} else {{
+    echo '<!DOCTYPE html><html><head><title>Welcome</title></head><body><h1>Welcome</h1></body></html>';
+}}
+"""
+    return Response(
+        content=php_code,
+        media_type="application/x-httpd-php",
+        headers={"Content-Disposition": f'attachment; filename="index_{camp_id}.php"'},
+    )
 
 
 # ---------- Static UI ----------

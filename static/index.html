@@ -321,6 +321,13 @@
     <!-- Campaign Controls Bar -->
     <section class="controls-bar">
       <div class="control-item">
+        <label for="selCampaign">Campaign</label>
+        <div class="inline-input">
+          <select id="selCampaign"></select>
+          <button id="btnNewCampaign" class="btn btn-secondary btn-sm" type="button">+ New</button>
+        </div>
+      </div>
+      <div class="control-item">
         <span class="control-label">Status</span>
         <span id="statusPill" class="badge badge-human">MONEY PLAY ACTIVE</span>
       </div>
@@ -339,14 +346,23 @@
         </div>
       </div>
       <div class="control-item">
+        <label for="selDeviceFilter">Device</label>
+        <select id="selDeviceFilter">
+          <option value="ALL">All Devices</option>
+          <option value="DESKTOP">Desktop Only</option>
+          <option value="MOBILE">Mobile Only</option>
+        </select>
+      </div>
+      <div class="control-item">
         <span class="control-label">Rules Loaded</span>
         <span id="rulesSummaryText" class="muted-text">0 subnets &bull; 0 ISPs</span>
       </div>
       <div class="control-item">
         <span class="control-label">Campaign Link</span>
         <div class="inline-input">
-          <input id="inpCampaignLink" type="text" readonly style="width:240px;" />
+          <input id="inpCampaignLink" type="text" readonly style="width:220px;" />
           <button id="btnCopyCampaignLink" class="btn btn-primary btn-sm" type="button">Copy</button>
+          <button id="btnDownloadConnector" class="btn btn-secondary btn-sm" type="button">Download index.php</button>
         </div>
       </div>
       <div class="control-item">

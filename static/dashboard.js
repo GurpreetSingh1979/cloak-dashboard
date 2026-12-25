@@ -2,6 +2,7 @@ const state = {
   token: localStorage.getItem("cloak_dash_token") || "",
   user: JSON.parse(localStorage.getItem("cloak_dash_user") || "null"),
   adminBackup: null,
+  activeCampaign: "default",
   charts: {},
   timer: null,
 };
@@ -35,8 +36,12 @@ const el = {
   chkAutoRefresh: document.getElementById("chkAutoRefresh"),
   btnModeNormal: document.getElementById("btnModeNormal"),
   btnModeShield: document.getElementById("btnModeShield"),
+  selCampaign: document.getElementById("selCampaign"),
+  btnNewCampaign: document.getElementById("btnNewCampaign"),
+  selDeviceFilter: document.getElementById("selDeviceFilter"),
   inpCampaignLink: document.getElementById("inpCampaignLink"),
   btnCopyCampaignLink: document.getElementById("btnCopyCampaignLink"),
+  btnDownloadConnector: document.getElementById("btnDownloadConnector"),
   btnAdminUsers: document.getElementById("btnAdminUsers"),
   badgePendingUsers: document.getElementById("badgePendingUsers"),
   adminUsersModal: document.getElementById("adminUsersModal"),
@@ -192,10 +197,29 @@ function syncCountryChips() {
   });
 }
 
+function updateCampaignLinkUI() {
+  if (!state.user || !el.inpCampaignLink) return;
+  const suffix = state.activeCampaign && state.activeCampaign !== "default" ? `/${state.activeCampaign}` : "";
+  el.inpCampaignLink.value = `${window.location.origin}/c/${state.user.id}${suffix}?Site={site_name}&Spot_ID={spot_id}`;
+}
+
+async function loadCampaignsUI() {
+  if (!el.selCampaign) return;
+  const res = await apiFetch("/api/campaigns");
+  const camps = await res.json();
+  el.selCampaign.innerHTML = camps.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("");
+  if (!camps.some((c) => c.id === state.activeCampaign)) {
+    state.activeCampaign = camps[0]?.id || "default";
+  }
+  el.selCampaign.value = state.activeCampaign;
+  updateCampaignLinkUI();
+}
+
 async function loadRulesUI() {
-  const res = await apiFetch("/api/rules");
+  const res = await apiFetch(`/api/rules?camp_id=${encodeURIComponent(state.activeCampaign)}`);
   const r = await res.json();
   el.inpCountries.value = r.target_country || "";
+  if (el.selDeviceFilter) el.selDeviceFilter.value = r.device_filter || "ALL";
   const isNone = (r.allowed_countries || "").toUpperCase() === "NONE";
   const allowedSet = isNone
     ? new Set()
@@ -415,10 +439,8 @@ async function bootDashboard() {
       ? `Inspecting: ${state.user.name} (${state.user.email})`
       : `${state.user.name} (${state.user.email})`;
     el.userBadge.hidden = false;
-    if (el.inpCampaignLink) {
-      el.inpCampaignLink.value = `${window.location.origin}/c/${state.user.id}?Site={site_name}&Spot_ID={spot_id}`;
-    }
   }
+  await loadCampaignsUI();
   await Promise.all([loadRulesUI(), refreshSummary()]);
   state.timer = setInterval(() => {
     if (el.chkAutoRefresh.checked && state.token) refreshSummary().catch(() => {});
@@ -632,14 +654,62 @@ el.btnBackToAdmin.addEventListener("click", async () => {
 el.btnLogout.addEventListener("click", logout);
 
 el.btnModeNormal.addEventListener("click", async () => {
-  await apiFetch("/api/rules", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ master_mode: "normal" }) });
+  await apiFetch("/api/rules", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ camp_id: state.activeCampaign, master_mode: "normal" }) });
   await loadRulesUI();
 });
 
 el.btnModeShield.addEventListener("click", async () => {
-  await apiFetch("/api/rules", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ master_mode: "shield" }) });
+  await apiFetch("/api/rules", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ camp_id: state.activeCampaign, master_mode: "shield" }) });
   await loadRulesUI();
 });
+
+if (el.selCampaign) {
+  el.selCampaign.addEventListener("change", async () => {
+    state.activeCampaign = el.selCampaign.value;
+    updateCampaignLinkUI();
+    await loadRulesUI();
+  });
+}
+
+if (el.btnNewCampaign) {
+  el.btnNewCampaign.addEventListener("click", async () => {
+    const name = window.prompt("New campaign name (e.g. Germany Desktop):", "");
+    if (!name || !name.trim()) return;
+    const res = await apiFetch("/api/campaigns", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: name.trim() }),
+    });
+    const created = await res.json();
+    state.activeCampaign = created.id;
+    await loadCampaignsUI();
+    await loadRulesUI();
+  });
+}
+
+if (el.selDeviceFilter) {
+  el.selDeviceFilter.addEventListener("change", async () => {
+    await apiFetch("/api/rules", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ camp_id: state.activeCampaign, device_filter: el.selDeviceFilter.value }),
+    });
+    await loadRulesUI();
+  });
+}
+
+if (el.btnDownloadConnector) {
+  el.btnDownloadConnector.addEventListener("click", async () => {
+    const res = await apiFetch(`/api/connector-php?camp_id=${encodeURIComponent(state.activeCampaign)}`);
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `index_${state.activeCampaign}.php`;
+    a.click();
+    URL.revokeObjectURL(url);
+  });
+}
 
 document.querySelectorAll(".country-chip").forEach((chip) => {
   chip.addEventListener("click", () => {
@@ -659,13 +729,13 @@ document.querySelectorAll(".country-chip").forEach((chip) => {
 el.inpCountries.addEventListener("input", syncCountryChips);
 
 el.btnSaveCountries.addEventListener("click", async () => {
-  await apiFetch("/api/rules", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ target_country: el.inpCountries.value }) });
+  await apiFetch("/api/rules", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ camp_id: state.activeCampaign, target_country: el.inpCountries.value }) });
   await loadRulesUI();
 });
 
 el.btnToggleJitter.addEventListener("click", async () => {
   const nextVal = el.btnToggleJitter.dataset.enabled !== "true";
-  await apiFetch("/api/rules", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jitter_enabled: nextVal }) });
+  await apiFetch("/api/rules", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ camp_id: state.activeCampaign, jitter_enabled: nextVal }) });
   await loadRulesUI();
 });
 
@@ -675,6 +745,7 @@ if (el.btnSaveJitter) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
+        camp_id: state.activeCampaign,
         jitter_min_seconds: parseInt(el.inpJitterMin.value, 10) || 72,
         jitter_max_seconds: parseInt(el.inpJitterMax.value, 10) || 132,
         jitter_safe_ratio_pct: parseInt(el.inpJitterRatio.value, 10) || 30,
@@ -742,6 +813,7 @@ el.rotatorForm.addEventListener("submit", async (e) => {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
+      camp_id: state.activeCampaign,
       safe_page: el.safePageInput ? el.safePageInput.value.trim() : "index.html",
       money_pages: el.moneyPagesInput.value.split("\n"),
       whitelist_ips: el.whitelistIpsInput.value.split("\n"),
