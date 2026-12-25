@@ -1,6 +1,7 @@
 const state = {
   token: localStorage.getItem("cloak_dash_token") || "",
   user: JSON.parse(localStorage.getItem("cloak_dash_user") || "null"),
+  adminBackup: null,
   charts: {},
   timer: null,
 };
@@ -29,6 +30,7 @@ const el = {
   pubActiveUsers: document.getElementById("pubActiveUsers"),
   pubSubnets: document.getElementById("pubSubnets"),
   pubIsps: document.getElementById("pubIsps"),
+  btnBackToAdmin: document.getElementById("btnBackToAdmin"),
   userBadge: document.getElementById("userBadge"),
   chkAutoRefresh: document.getElementById("chkAutoRefresh"),
   btnLoadDemo: document.getElementById("btnLoadDemo"),
@@ -113,9 +115,11 @@ async function apiFetch(path, options = {}) {
 function logout() {
   state.token = "";
   state.user = null;
+  state.adminBackup = null;
   localStorage.removeItem("cloak_dash_token");
   localStorage.removeItem("cloak_dash_user");
   if (state.timer) clearInterval(state.timer);
+  el.btnBackToAdmin.hidden = true;
   el.userBadge.hidden = true;
   el.btnLogout.hidden = true;
   el.adminView.hidden = true;
@@ -182,6 +186,15 @@ async function loadRulesUI() {
   const res = await apiFetch("/api/rules");
   const r = await res.json();
   el.inpCountries.value = r.target_country || "";
+  const allowedSet = r.allowed_countries
+    ? new Set(r.allowed_countries.split(",").map((s) => s.trim().toUpperCase()).filter(Boolean))
+    : null;
+  document.querySelectorAll(".country-chip").forEach((chip) => {
+    const blocked = allowedSet && !allowedSet.has(chip.dataset.cc);
+    chip.disabled = Boolean(blocked);
+    chip.style.opacity = blocked ? "0.35" : "1";
+    chip.title = blocked ? `Restricted by Admin (Allowed: ${r.allowed_countries})` : "";
+  });
   syncCountryChips();
   if (r.master_mode === "shield") {
     el.statusPill.textContent = "SHIELD MODE (PLAY SAFE)";
@@ -297,18 +310,38 @@ async function loadAdminUsers() {
         : u.status === "rejected"
           ? `<span class="badge badge-bot">REJECTED</span>`
           : `<span class="badge badge-shield">PENDING</span>`;
+      const modeBadge = u.master_mode === "shield"
+        ? `<span class="badge badge-shield">SHIELD</span>`
+        : `<span class="badge badge-human">MONEY</span>`;
+      const expText = u.expires_at ? `Exp: ${esc(u.expires_at)}` : "No expiry";
+      const lastLogin = u.last_login_at ? `Last login: ${esc(u.last_login_at)}` : "Never logged in";
+      const allowedTxt = u.allowed_countries ? esc(u.allowed_countries) : "All Countries";
       return `
         <tr>
-          <td><strong>${esc(u.name)}</strong><br/><span class="muted-text">${esc(u.email)}</span></td>
-          <td>${esc(u.company || "—")}</td>
-          <td>${esc(u.plan || "1 Month ($49)")}</td>
-          <td class="mono">${esc(u.created_at)}</td>
+          <td>
+            <strong>${esc(u.name)}</strong> (${esc(u.company || "No Company")})<br/>
+            <span class="muted-text">${esc(u.email)} &bull; ${lastLogin}</span>
+          </td>
+          <td>
+            <strong>${esc(u.plan || "1 Month ($49)")}</strong><br/>
+            <span class="mono muted-text">${expText}</span>
+          </td>
+          <td>
+            <strong>${u.total_hits.toLocaleString()}</strong> hits (${u.pass_rate}% human)<br/>
+            ${modeBadge} <span class="muted-text">${esc(u.target_country || "None")}</span>
+          </td>
+          <td>
+            <span class="mono">${allowedTxt}</span><br/>
+            <button class="btn btn-secondary btn-sm" style="margin-top:4px;" data-user-countries="${u.id}" data-curr="${esc(u.allowed_countries || "")}">Set Countries</button>
+          </td>
           <td>${badge}</td>
           <td>
-            <div class="inline-input">
+            <div class="inline-input" style="flex-wrap:wrap;">
               ${u.status !== "active" ? `<button class="btn btn-success btn-sm" data-user-act="active" data-uid="${u.id}">Activate</button>` : ""}
               ${u.status !== "rejected" ? `<button class="btn btn-secondary btn-sm" data-user-act="rejected" data-uid="${u.id}">Reject</button>` : ""}
-              <button class="btn btn-danger btn-sm" data-user-del="${u.id}">Delete</button>
+              <button class="btn btn-outline btn-sm" data-user-renew="${u.id}">+30d</button>
+              <button class="btn btn-primary btn-sm" data-user-inspect="${u.id}">Inspect</button>
+              <button class="btn btn-danger btn-sm" data-user-del="${u.id}">Del</button>
             </div>
           </td>
         </tr>`;
@@ -326,6 +359,7 @@ async function bootDashboard() {
   if (state.user && state.user.role === "admin") {
     el.dashboardView.hidden = true;
     el.adminView.hidden = false;
+    el.btnBackToAdmin.hidden = true;
     el.adminBadge.textContent = `Admin (${state.user.email})`;
     await loadAdminUsers();
     return;
@@ -333,9 +367,12 @@ async function bootDashboard() {
 
   el.adminView.hidden = true;
   el.dashboardView.hidden = false;
+  el.btnBackToAdmin.hidden = !state.adminBackup;
   el.btnLogout.hidden = false;
   if (state.user) {
-    el.userBadge.textContent = `${state.user.name} (${state.user.email})`;
+    el.userBadge.textContent = state.adminBackup
+      ? `Inspecting: ${state.user.name} (${state.user.email})`
+      : `${state.user.name} (${state.user.email})`;
     el.userBadge.hidden = false;
   }
   await Promise.all([loadRulesUI(), refreshSummary()]);
@@ -481,11 +518,50 @@ el.admClientsBody.addEventListener("click", async (e) => {
     await loadAdminUsers();
     return;
   }
+  const renewBtn = e.target.closest("[data-user-renew]");
+  if (renewBtn) {
+    await apiFetch(`/api/admin/users/${renewBtn.dataset.userRenew}/renew`, { method: "POST" });
+    await loadAdminUsers();
+    return;
+  }
+  const countryBtn = e.target.closest("[data-user-countries]");
+  if (countryBtn) {
+    const val = window.prompt(
+      "Enter allowed country codes (e.g. DE,AT,CH,US,AU) or leave blank for All Countries:",
+      countryBtn.dataset.curr || ""
+    );
+    if (val === null) return;
+    await apiFetch(`/api/admin/users/${countryBtn.dataset.userCountries}/countries`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ allowed_countries: val }),
+    });
+    await loadAdminUsers();
+    return;
+  }
+  const inspBtn = e.target.closest("[data-user-inspect]");
+  if (inspBtn) {
+    const res = await apiFetch(`/api/admin/users/${inspBtn.dataset.userInspect}/impersonate`, { method: "POST" });
+    const data = await res.json();
+    state.adminBackup = { token: state.token, user: state.user };
+    state.token = data.token;
+    state.user = data.user;
+    await bootDashboard();
+    return;
+  }
   const delBtn = e.target.closest("[data-user-del]");
   if (delBtn && window.confirm("Delete this client account?")) {
     await apiFetch(`/api/admin/users/${delBtn.dataset.userDel}`, { method: "DELETE" });
     await loadAdminUsers();
   }
+});
+
+el.btnBackToAdmin.addEventListener("click", async () => {
+  if (!state.adminBackup) return;
+  state.token = state.adminBackup.token;
+  state.user = state.adminBackup.user;
+  state.adminBackup = null;
+  await bootDashboard();
 });
 
 el.btnLoadDemo.addEventListener("click", async () => {

@@ -6,7 +6,7 @@ import shutil
 import smtplib
 import urllib.request
 from collections import Counter, defaultdict
-from datetime import datetime
+from datetime import datetime, timedelta
 from email.message import EmailMessage
 from pathlib import Path
 from typing import Optional
@@ -175,18 +175,30 @@ def login(payload: LoginPayload):
     email = payload.email.strip().lower()
     conn = get_conn()
     row = conn.execute(
-        "SELECT id, name, email, company, password_hash, role, status FROM users WHERE email = ?",
+        "SELECT id, name, email, company, plan, password_hash, role, status, expires_at, allowed_countries FROM users WHERE email = ?",
         (email,),
     ).fetchone()
-    conn.close()
 
     if not row or not verify_password(payload.password, row["password_hash"]):
+        conn.close()
         raise HTTPException(status_code=401, detail="Invalid email or password")
 
     if row["status"] == "pending":
+        conn.close()
         raise HTTPException(status_code=403, detail="Your account is pending admin activation. Please wait for approval.")
     if row["status"] == "rejected":
+        conn.close()
         raise HTTPException(status_code=403, detail="Your account request was declined by the admin.")
+
+    today_str = datetime.now().strftime("%Y-%m-%d")
+    if row["role"] != "admin" and row["expires_at"] and row["expires_at"] < today_str:
+        conn.close()
+        raise HTTPException(status_code=403, detail=f"Your subscription expired on {row['expires_at']}. Please contact admin to renew.")
+
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    conn.execute("UPDATE users SET last_login_at = ? WHERE id = ?", (now_str, row["id"]))
+    conn.commit()
+    conn.close()
 
     get_tenant_dir(row["id"], seed_if_admin=(row["role"] == "admin"))
     token = create_token(row["id"], row["email"], row["role"])
@@ -233,9 +245,22 @@ def public_stats():
     }
 
 
-# ---------- Admin Client Activation ----------
+# ---------- Admin Client Activation & Controls ----------
 class UserStatusPayload(BaseModel):
     status: str  # "active" | "rejected" | "pending"
+
+
+class UserCountriesPayload(BaseModel):
+    allowed_countries: str = ""
+
+
+def _plan_days(plan: str) -> int:
+    p = (plan or "").lower()
+    if "6 month" in p:
+        return 180
+    if "3 month" in p:
+        return 90
+    return 30
 
 
 @app.get("/api/admin/users")
@@ -246,10 +271,21 @@ def list_users(user: dict = Depends(get_current_user)):
     rows = [
         dict(r)
         for r in conn.execute(
-            "SELECT id, name, email, company, plan, role, status, created_at FROM users WHERE role != 'admin' ORDER BY id DESC"
+            "SELECT id, name, email, company, plan, role, status, expires_at, allowed_countries, last_login_at, created_at FROM users WHERE role != 'admin' ORDER BY id DESC"
         ).fetchall()
     ]
     conn.close()
+
+    for r in rows:
+        logs = read_log_rows(r["id"])
+        total = len(logs)
+        humans = sum(1 for x in logs if x["decision"] == "HUMAN")
+        rules = load_rules(r["id"])
+        r["total_hits"] = total
+        r["human_hits"] = humans
+        r["pass_rate"] = round((humans / total) * 100, 1) if total else 0.0
+        r["master_mode"] = rules.get("master_mode", "normal")
+        r["target_country"] = rules.get("target_country", "")
     return rows
 
 
@@ -272,10 +308,74 @@ def set_user_status(user_id: int, payload: UserStatusPayload, user: dict = Depen
     if new_status not in {"active", "rejected", "pending"}:
         raise HTTPException(status_code=400, detail="Invalid status")
     conn = get_conn()
-    conn.execute("UPDATE users SET status = ? WHERE id = ? AND role != 'admin'", (new_status, user_id))
+    row = conn.execute("SELECT plan, expires_at FROM users WHERE id = ? AND role != 'admin'", (user_id,)).fetchone()
+    if not row:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Client not found")
+
+    expires_at = row["expires_at"] or ""
+    if new_status == "active" and not expires_at:
+        expires_at = (datetime.now() + timedelta(days=_plan_days(row["plan"]))).strftime("%Y-%m-%d")
+
+    conn.execute("UPDATE users SET status = ?, expires_at = ? WHERE id = ? AND role != 'admin'", (new_status, expires_at, user_id))
     conn.commit()
     conn.close()
-    return {"ok": True, "user_id": user_id, "status": new_status}
+    return {"ok": True, "user_id": user_id, "status": new_status, "expires_at": expires_at}
+
+
+@app.post("/api/admin/users/{user_id}/renew")
+def renew_user(user_id: int, user: dict = Depends(get_current_user)):
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Admin access required")
+    conn = get_conn()
+    row = conn.execute("SELECT expires_at FROM users WHERE id = ? AND role != 'admin'", (user_id,)).fetchone()
+    if not row:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Client not found")
+    base = datetime.now()
+    if row["expires_at"]:
+        try:
+            parsed = datetime.strptime(row["expires_at"], "%Y-%m-%d")
+            if parsed > base:
+                base = parsed
+        except ValueError:
+            pass
+    new_exp = (base + timedelta(days=30)).strftime("%Y-%m-%d")
+    conn.execute("UPDATE users SET expires_at = ?, status = 'active' WHERE id = ?", (new_exp, user_id))
+    conn.commit()
+    conn.close()
+    return {"ok": True, "expires_at": new_exp}
+
+
+@app.post("/api/admin/users/{user_id}/countries")
+def set_user_countries(user_id: int, payload: UserCountriesPayload, user: dict = Depends(get_current_user)):
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Admin access required")
+    codes = [c.strip().upper() for c in payload.allowed_countries.split(",") if c.strip()]
+    clean = ",".join(dict.fromkeys(codes))
+    conn = get_conn()
+    conn.execute("UPDATE users SET allowed_countries = ? WHERE id = ? AND role != 'admin'", (clean, user_id))
+    conn.commit()
+    conn.close()
+    if clean:
+        rules = load_rules(user_id)
+        rules["target_country"] = clean
+        save_rules(user_id, rules)
+    return {"ok": True, "allowed_countries": clean}
+
+
+@app.post("/api/admin/users/{user_id}/impersonate")
+def impersonate_user(user_id: int, user: dict = Depends(get_current_user)):
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Admin access required")
+    conn = get_conn()
+    row = conn.execute("SELECT id, name, email, company, role FROM users WHERE id = ? AND role != 'admin'", (user_id,)).fetchone()
+    conn.close()
+    if not row:
+        raise HTTPException(status_code=404, detail="Client not found")
+    get_tenant_dir(row["id"], seed_if_admin=False)
+    token = create_token(row["id"], row["email"], "client")
+    return {"token": token, "user": dict(row)}
 
 
 @app.post("/api/admin/test-email")
@@ -447,9 +547,14 @@ def load_demo(user: dict = Depends(get_current_user)):
 @app.get("/api/rules")
 def get_rules(user: dict = Depends(get_current_user)):
     rules = load_rules(user["id"])
+    conn = get_conn()
+    u_row = conn.execute("SELECT allowed_countries FROM users WHERE id = ?", (user["id"],)).fetchone()
+    conn.close()
+    allowed = (u_row["allowed_countries"] if u_row else "") or ""
     return {
         "master_mode": rules.get("master_mode", "normal"),
         "target_country": rules.get("target_country", "DE,US,AT"),
+        "allowed_countries": allowed,
         "delivery_mode": rules.get("delivery_mode", "redirect"),
         "jitter_enabled": bool(rules.get("jitter_enabled", False)),
         "jitter_safe_ratio_pct": rules.get("jitter_safe_ratio_pct", 30),
@@ -480,7 +585,17 @@ def update_rules(payload: RulesUpdatePayload, user: dict = Depends(get_current_u
     if payload.master_mode is not None:
         rules["master_mode"] = payload.master_mode
     if payload.target_country is not None:
-        rules["target_country"] = payload.target_country.upper().strip()
+        requested = [c.strip().upper() for c in payload.target_country.split(",") if c.strip()]
+        conn = get_conn()
+        u_row = conn.execute("SELECT allowed_countries FROM users WHERE id = ?", (user["id"],)).fetchone()
+        conn.close()
+        allowed_str = (u_row["allowed_countries"] if u_row else "") or ""
+        if allowed_str:
+            allowed_set = {c.strip().upper() for c in allowed_str.split(",") if c.strip()}
+            requested = [c for c in requested if c in allowed_set]
+            if not requested:
+                raise HTTPException(status_code=403, detail=f"Your plan only allows: {allowed_str}")
+        rules["target_country"] = ",".join(requested)
     if payload.delivery_mode is not None:
         rules["delivery_mode"] = payload.delivery_mode
     if payload.jitter_enabled is not None:
