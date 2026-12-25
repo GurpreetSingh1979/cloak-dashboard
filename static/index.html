@@ -56,6 +56,36 @@
     </section>
 
     <section class="features-section">
+      <h3>How the Architecture Works (&lt; 1ms Decision Pipeline)</h3>
+      <p class="section-sub">Every incoming click is evaluated in RAM on your origin server before any offer or redirect fires.</p>
+      <div class="arch-flow">
+        <div class="arch-step">
+          <span class="arch-num">01</span>
+          <h4>Incoming Click</h4>
+          <p>Ad network traffic arrives with IP, headers, User-Agent, and <code>Site</code> / <code>Spot_ID</code> macros.</p>
+        </div>
+        <div class="arch-arrow" aria-hidden="true">&rarr;</div>
+        <div class="arch-step">
+          <span class="arch-num">02</span>
+          <h4>Pure-RAM Defense</h4>
+          <p>Checks Geo, 2,400+ datacenter subnets, 130+ hosting/VPN ASNs, headless browsers, and click caps.</p>
+        </div>
+        <div class="arch-arrow" aria-hidden="true">&rarr;</div>
+        <div class="arch-step arch-split">
+          <span class="arch-num">03</span>
+          <h4>Smart Routing</h4>
+          <p><span class="text-human"><strong>Human</strong> &rarr; Money Page / Worker</span><br /><span class="text-bot"><strong>Bot / Reviewer</strong> &rarr; Safe Page</span></p>
+        </div>
+        <div class="arch-arrow" aria-hidden="true">&rarr;</div>
+        <div class="arch-step">
+          <span class="arch-num">04</span>
+          <h4>Live Telemetry &amp; Control</h4>
+          <p>Every decision logs to CSV &amp; syncs to your CloakPulse dashboard for instant blocking and Shield mode.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="features-section">
       <h3>What This Dashboard Does</h3>
       <div class="features-grid">
         <div class="feature-card">
@@ -73,6 +103,24 @@
         <div class="feature-card">
           <h4>4. Private Client Workspaces</h4>
           <p>Every registered client gets an isolated dashboard with private rules, Money Page rotators, CSV uploads, and remote server sync.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="features-section">
+      <h3>Getting Started in 3 Simple Steps</h3>
+      <div class="features-grid">
+        <div class="feature-card">
+          <h4>Step 1: Request Access</h4>
+          <p>Click <strong>Create Client Account</strong> and enter your name, company, and work email.</p>
+        </div>
+        <div class="feature-card">
+          <h4>Step 2: Admin Activation</h4>
+          <p>Your signup alert is sent to our team for quick review and activation so only verified media buyers access the platform.</p>
+        </div>
+        <div class="feature-card">
+          <h4>Step 3: Connect &amp; Monitor</h4>
+          <p>Upload your <code>traffic_log.csv</code> or connect <strong>Remote Sync</strong> to watch live TrafficJunky placements and control your campaign.</p>
         </div>
       </div>
     </section>
