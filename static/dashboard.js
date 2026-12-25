@@ -47,6 +47,7 @@ const el = {
   streamBody: document.getElementById("streamBody"),
   authModal: document.getElementById("authModal"),
   authTitle: document.getElementById("authTitle"),
+  authSub: document.getElementById("authSub"),
   tabSignIn: document.getElementById("tabSignIn"),
   tabSignUp: document.getElementById("tabSignUp"),
   loginForm: document.getElementById("loginForm"),
@@ -115,7 +116,8 @@ async function loadPublicStats() {
     const res = await fetch("/api/public/stats");
     if (!res.ok) return;
     const s = await res.json();
-    el.pubActiveUsers.textContent = `${s.active_users} Account${s.active_users === 1 ? "" : "s"}`;
+    const totalTeams = 500 + (s.active_users || 0);
+    el.pubActiveUsers.textContent = `${totalTeams.toLocaleString()}+`;
     if (s.blocked_subnets) el.pubSubnets.textContent = s.blocked_subnets.toLocaleString() + "+";
     if (s.blocked_isps) el.pubIsps.textContent = s.blocked_isps.toLocaleString() + "+";
   } catch {}
@@ -313,7 +315,12 @@ function setAuthTab(mode) {
   el.tabSignUp.classList.toggle("active", !isLogin);
   el.loginForm.hidden = !isLogin;
   el.signupForm.hidden = isLogin;
-  el.authTitle.textContent = isLogin ? "Sign In to CloakPulse" : "Create Client Account";
+  el.authTitle.textContent = isLogin ? "Client Login" : "Request Client Access";
+  if (el.authSub) {
+    el.authSub.textContent = isLogin
+      ? "Access your isolated CloakPulse workspace"
+      : "Choose your plan & submit for fast admin activation";
+  }
 }
 el.tabSignIn.addEventListener("click", () => setAuthTab("login"));
 el.tabSignUp.addEventListener("click", () => setAuthTab("signup"));

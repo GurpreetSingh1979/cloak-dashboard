@@ -195,6 +195,33 @@ tbody tr:hover { background: rgba(255, 255, 255, 0.03); }
   color: #fff;
 }
 
+.auth-modal {
+  max-width: 460px;
+  box-shadow: 0 24px 48px rgba(0, 0, 0, 0.55);
+}
+
+.field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.field-group input:focus,
+.field-group select:focus {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.25);
+}
+
+.auth-foot-note {
+  margin: 14px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  text-align: center;
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
 @media (max-width: 900px) {
   .charts-grid { grid-template-columns: 1fr; }
 }
