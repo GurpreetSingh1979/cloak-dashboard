@@ -62,6 +62,7 @@ def init_db() -> None:
             name TEXT NOT NULL,
             email TEXT UNIQUE NOT NULL,
             company TEXT DEFAULT '',
+            plan TEXT DEFAULT '1 Month ($49)',
             password_hash TEXT NOT NULL,
             role TEXT NOT NULL DEFAULT 'client',
             status TEXT NOT NULL DEFAULT 'pending',
@@ -69,10 +70,12 @@ def init_db() -> None:
         )
     """)
 
-    # Migrate existing DBs missing the status column
+    # Migrate existing DBs missing status or plan columns
     cols = [r[1] for r in cur.execute("PRAGMA table_info(users)").fetchall()]
     if "status" not in cols:
         cur.execute("ALTER TABLE users ADD COLUMN status TEXT NOT NULL DEFAULT 'active'")
+    if "plan" not in cols:
+        cur.execute("ALTER TABLE users ADD COLUMN plan TEXT DEFAULT '1 Month ($49)'")
 
     # Seed default admin account if no users exist
     cur.execute("SELECT COUNT(*) FROM users")

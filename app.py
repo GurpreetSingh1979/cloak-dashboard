@@ -151,8 +151,8 @@ def signup(payload: SignUpPayload):
 
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     cur = conn.execute(
-        "INSERT INTO users (name, email, company, password_hash, role, status, created_at) VALUES (?, ?, ?, ?, 'client', 'pending', ?)",
-        (name, email, company, hash_password(password), now_str),
+        "INSERT INTO users (name, email, company, plan, password_hash, role, status, created_at) VALUES (?, ?, ?, ?, ?, 'client', 'pending', ?)",
+        (name, email, company, payload.plan, hash_password(password), now_str),
     )
     user_id = cur.lastrowid
     conn.commit()
@@ -246,11 +246,22 @@ def list_users(user: dict = Depends(get_current_user)):
     rows = [
         dict(r)
         for r in conn.execute(
-            "SELECT id, name, email, company, role, status, created_at FROM users WHERE role != 'admin' ORDER BY id DESC"
+            "SELECT id, name, email, company, plan, role, status, created_at FROM users WHERE role != 'admin' ORDER BY id DESC"
         ).fetchall()
     ]
     conn.close()
     return rows
+
+
+@app.delete("/api/admin/users/{user_id}")
+def delete_user(user_id: int, user: dict = Depends(get_current_user)):
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Admin access required")
+    conn = get_conn()
+    conn.execute("DELETE FROM users WHERE id = ? AND role != 'admin'", (user_id,))
+    conn.commit()
+    conn.close()
+    return {"ok": True}
 
 
 @app.post("/api/admin/users/{user_id}/status")

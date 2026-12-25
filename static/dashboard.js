@@ -7,7 +7,20 @@ const state = {
 
 const el = {
   landingView: document.getElementById("landingView"),
+  adminView: document.getElementById("adminView"),
   dashboardView: document.getElementById("dashboardView"),
+  adminBadge: document.getElementById("adminBadge"),
+  btnAdminTestEmail: document.getElementById("btnAdminTestEmail"),
+  btnAdminRefresh: document.getElementById("btnAdminRefresh"),
+  btnAdminLogout: document.getElementById("btnAdminLogout"),
+  admTotalClients: document.getElementById("admTotalClients"),
+  admPendingClients: document.getElementById("admPendingClients"),
+  admActiveClients: document.getElementById("admActiveClients"),
+  admRejectedClients: document.getElementById("admRejectedClients"),
+  admTableStatus: document.getElementById("admTableStatus"),
+  admSearch: document.getElementById("admSearch"),
+  admStatusFilter: document.getElementById("admStatusFilter"),
+  admClientsBody: document.getElementById("admClientsBody"),
   btnNavSignIn: document.getElementById("btnNavSignIn"),
   btnNavSignUp: document.getElementById("btnNavSignUp"),
   btnHeroSignIn: document.getElementById("btnHeroSignIn"),
@@ -105,6 +118,7 @@ function logout() {
   if (state.timer) clearInterval(state.timer);
   el.userBadge.hidden = true;
   el.btnLogout.hidden = true;
+  el.adminView.hidden = true;
   el.dashboardView.hidden = true;
   el.landingView.hidden = false;
   el.authModal.hidden = true;
@@ -248,24 +262,36 @@ async function refreshSummary() {
 }
 
 async function loadAdminUsers() {
-  if (!state.user || state.user.role !== "admin") {
-    el.btnAdminUsers.hidden = true;
-    return;
-  }
-  el.btnAdminUsers.hidden = false;
+  if (!state.user || state.user.role !== "admin") return;
   try {
     const res = await apiFetch("/api/admin/users");
     const users = await res.json();
     const pendingCount = users.filter((u) => u.status === "pending").length;
-    el.badgePendingUsers.textContent = String(pendingCount);
-    el.badgePendingUsers.hidden = pendingCount === 0;
+    const activeCount = users.filter((u) => u.status === "active").length;
+    const rejectedCount = users.filter((u) => u.status === "rejected").length;
 
-    if (!users.length) {
-      el.adminUsersBody.innerHTML = `<tr><td colspan="5" class="muted-text" style="text-align:center;padding:18px;">No client signups yet.</td></tr>`;
+    el.admTotalClients.textContent = String(users.length);
+    el.admPendingClients.textContent = String(pendingCount);
+    el.admActiveClients.textContent = String(activeCount);
+    el.admRejectedClients.textContent = String(rejectedCount);
+
+    const q = (el.admSearch?.value || "").trim().toLowerCase();
+    const st = el.admStatusFilter?.value || "ALL";
+    const filtered = users.filter((u) => {
+      if (st !== "ALL" && u.status !== st) return false;
+      if (q) {
+        const hay = `${u.name} ${u.email} ${u.company || ""} ${u.plan || ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    if (!filtered.length) {
+      el.admClientsBody.innerHTML = `<tr><td colspan="6" class="muted-text" style="text-align:center;padding:24px;">No matching client accounts.</td></tr>`;
       return;
     }
 
-    el.adminUsersBody.innerHTML = users.map((u) => {
+    el.admClientsBody.innerHTML = filtered.map((u) => {
       const badge = u.status === "active"
         ? `<span class="badge badge-human">ACTIVE</span>`
         : u.status === "rejected"
@@ -275,30 +301,44 @@ async function loadAdminUsers() {
         <tr>
           <td><strong>${esc(u.name)}</strong><br/><span class="muted-text">${esc(u.email)}</span></td>
           <td>${esc(u.company || "—")}</td>
+          <td>${esc(u.plan || "1 Month ($49)")}</td>
           <td class="mono">${esc(u.created_at)}</td>
           <td>${badge}</td>
           <td>
             <div class="inline-input">
               ${u.status !== "active" ? `<button class="btn btn-success btn-sm" data-user-act="active" data-uid="${u.id}">Activate</button>` : ""}
-              ${u.status !== "rejected" ? `<button class="btn btn-danger btn-sm" data-user-act="rejected" data-uid="${u.id}">Reject</button>` : ""}
+              ${u.status !== "rejected" ? `<button class="btn btn-secondary btn-sm" data-user-act="rejected" data-uid="${u.id}">Reject</button>` : ""}
+              <button class="btn btn-danger btn-sm" data-user-del="${u.id}">Delete</button>
             </div>
           </td>
         </tr>`;
     }).join("");
-  } catch {}
+  } catch (err) {
+    el.admTableStatus.textContent = err.message;
+  }
 }
 
 async function bootDashboard() {
   el.authModal.hidden = true;
   el.landingView.hidden = true;
+  if (state.timer) clearInterval(state.timer);
+
+  if (state.user && state.user.role === "admin") {
+    el.dashboardView.hidden = true;
+    el.adminView.hidden = false;
+    el.adminBadge.textContent = `Admin (${state.user.email})`;
+    await loadAdminUsers();
+    return;
+  }
+
+  el.adminView.hidden = true;
   el.dashboardView.hidden = false;
   el.btnLogout.hidden = false;
   if (state.user) {
     el.userBadge.textContent = `${state.user.name} (${state.user.email})`;
     el.userBadge.hidden = false;
   }
-  await Promise.all([loadRulesUI(), refreshSummary(), loadAdminUsers()]);
-  if (state.timer) clearInterval(state.timer);
+  await Promise.all([loadRulesUI(), refreshSummary()]);
   state.timer = setInterval(() => {
     if (el.chkAutoRefresh.checked && state.token) refreshSummary().catch(() => {});
   }, 5000);
@@ -414,20 +454,38 @@ el.signupForm.addEventListener("submit", async (e) => {
   }
 });
 
-el.btnAdminUsers.addEventListener("click", async () => {
-  await loadAdminUsers();
-  el.adminUsersModal.hidden = false;
+el.btnAdminLogout.addEventListener("click", logout);
+el.btnAdminRefresh.addEventListener("click", loadAdminUsers);
+el.admSearch.addEventListener("input", loadAdminUsers);
+el.admStatusFilter.addEventListener("change", loadAdminUsers);
+
+el.btnAdminTestEmail.addEventListener("click", async () => {
+  el.admTableStatus.textContent = "Sending test email...";
+  try {
+    const res = await apiFetch("/api/admin/test-email", { method: "POST" });
+    const d = await res.json();
+    el.admTableStatus.textContent = d.ok ? `Success: ${d.detail}` : `Failed: ${d.detail}`;
+  } catch (err) {
+    el.admTableStatus.textContent = err.message;
+  }
 });
-el.btnCloseAdminUsers.addEventListener("click", () => { el.adminUsersModal.hidden = true; });
-el.adminUsersBody.addEventListener("click", async (e) => {
-  const btn = e.target.closest("[data-user-act]");
-  if (!btn) return;
-  await apiFetch(`/api/admin/users/${btn.dataset.uid}/status`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ status: btn.dataset.userAct }),
-  });
-  await loadAdminUsers();
+
+el.admClientsBody.addEventListener("click", async (e) => {
+  const actBtn = e.target.closest("[data-user-act]");
+  if (actBtn) {
+    await apiFetch(`/api/admin/users/${actBtn.dataset.uid}/status`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status: actBtn.dataset.userAct }),
+    });
+    await loadAdminUsers();
+    return;
+  }
+  const delBtn = e.target.closest("[data-user-del]");
+  if (delBtn && window.confirm("Delete this client account?")) {
+    await apiFetch(`/api/admin/users/${delBtn.dataset.userDel}`, { method: "DELETE" });
+    await loadAdminUsers();
+  }
 });
 
 el.btnLoadDemo.addEventListener("click", async () => {

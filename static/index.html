@@ -216,7 +216,83 @@
     </footer>
   </div>
 
-  <!-- Authenticated Dashboard (hidden until signed in) -->
+  <!-- Dedicated Admin Control Center (shown only to admin) -->
+  <div id="adminView" class="app-shell" hidden>
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon">🛡</div>
+        <div>
+          <h1>CloakPulse Admin</h1>
+          <p class="subtitle">Client Activations, Subscriptions &amp; Access Control</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <span id="adminBadge" class="user-badge">Admin (admin@cloakpulse.io)</span>
+        <button id="btnAdminTestEmail" class="btn btn-outline" type="button">Test Email Alert</button>
+        <button id="btnAdminRefresh" class="btn btn-secondary" type="button">Refresh</button>
+        <button id="btnAdminLogout" class="btn btn-ghost" type="button">Sign Out</button>
+      </div>
+    </header>
+
+    <section class="kpi-grid">
+      <div class="kpi-card">
+        <span class="kpi-label">Total Clients</span>
+        <strong class="kpi-value" id="admTotalClients">0</strong>
+        <span class="kpi-sub">Registered accounts</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Pending Activation</span>
+        <strong class="kpi-value" style="color:var(--warn);" id="admPendingClients">0</strong>
+        <span class="kpi-sub">Waiting for your approval</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Active Clients</span>
+        <strong class="kpi-value text-human" id="admActiveClients">0</strong>
+        <span class="kpi-sub">Live dashboard access</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Rejected / Disabled</span>
+        <strong class="kpi-value text-bot" id="admRejectedClients">0</strong>
+        <span class="kpi-sub">Blocked from login</span>
+      </div>
+    </section>
+
+    <section class="panel table-panel">
+      <div class="table-toolbar">
+        <div>
+          <h3>Client Accounts &amp; Activations</h3>
+          <p id="admTableStatus" class="muted-text">Manage incoming client signups and active subscriptions</p>
+        </div>
+        <div class="filters-row">
+          <input id="admSearch" type="search" placeholder="Search name, email, company..." />
+          <select id="admStatusFilter">
+            <option value="ALL">All Statuses</option>
+            <option value="pending">Pending Only</option>
+            <option value="active">Active Only</option>
+            <option value="rejected">Rejected Only</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Client</th>
+              <th>Company</th>
+              <th>Plan</th>
+              <th>Signed Up</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="admClientsBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <!-- Authenticated Client Dashboard (hidden until client signs in) -->
   <div id="dashboardView" class="app-shell" hidden>
     <!-- Top Header -->
     <header class="topbar">
