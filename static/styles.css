@@ -222,6 +222,23 @@ tbody tr:hover { background: rgba(255, 255, 255, 0.03); }
   color: var(--muted);
 }
 
+.auth-switch {
+  margin: 4px 0 0;
+  text-align: center;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.auth-switch a {
+  color: #60a5fa;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.auth-switch a:hover {
+  text-decoration: underline;
+}
+
 @media (max-width: 900px) {
   .charts-grid { grid-template-columns: 1fr; }
 }

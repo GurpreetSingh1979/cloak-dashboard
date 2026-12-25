@@ -48,8 +48,8 @@ const el = {
   authModal: document.getElementById("authModal"),
   authTitle: document.getElementById("authTitle"),
   authSub: document.getElementById("authSub"),
-  tabSignIn: document.getElementById("tabSignIn"),
-  tabSignUp: document.getElementById("tabSignUp"),
+  linkToSignUp: document.getElementById("linkToSignUp"),
+  linkToSignIn: document.getElementById("linkToSignIn"),
   loginForm: document.getElementById("loginForm"),
   loginEmail: document.getElementById("loginEmail"),
   loginPassword: document.getElementById("loginPassword"),
@@ -308,11 +308,9 @@ el.authModal.addEventListener("click", (e) => {
   if (e.target === el.authModal) el.authModal.hidden = true;
 });
 
-// Auth Tabs & Forms
+// Auth Mode Switcher (separate Sign In vs Sign Up views)
 function setAuthTab(mode) {
   const isLogin = mode === "login";
-  el.tabSignIn.classList.toggle("active", isLogin);
-  el.tabSignUp.classList.toggle("active", !isLogin);
   el.loginForm.hidden = !isLogin;
   el.signupForm.hidden = isLogin;
   el.authTitle.textContent = isLogin ? "Sign In" : "Sign Up";
@@ -322,8 +320,18 @@ function setAuthTab(mode) {
       : "Choose your plan & submit for fast admin activation";
   }
 }
-el.tabSignIn.addEventListener("click", () => setAuthTab("login"));
-el.tabSignUp.addEventListener("click", () => setAuthTab("signup"));
+if (el.linkToSignUp) {
+  el.linkToSignUp.addEventListener("click", (e) => {
+    e.preventDefault();
+    setAuthTab("signup");
+  });
+}
+if (el.linkToSignIn) {
+  el.linkToSignIn.addEventListener("click", (e) => {
+    e.preventDefault();
+    setAuthTab("login");
+  });
+}
 
 el.loginForm.addEventListener("submit", async (e) => {
   e.preventDefault();
