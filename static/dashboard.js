@@ -315,7 +315,7 @@ function setAuthTab(mode) {
   el.tabSignUp.classList.toggle("active", !isLogin);
   el.loginForm.hidden = !isLogin;
   el.signupForm.hidden = isLogin;
-  el.authTitle.textContent = isLogin ? "Client Login" : "Request Client Access";
+  el.authTitle.textContent = isLogin ? "Sign In" : "Sign Up";
   if (el.authSub) {
     el.authSub.textContent = isLogin
       ? "Access your isolated CloakPulse workspace"
