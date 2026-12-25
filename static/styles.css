@@ -381,6 +381,81 @@ tbody tr:hover { background: rgba(255, 255, 255, 0.03); }
   color: var(--muted);
 }
 
+/* Pricing Cards */
+.pricing-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px;
+}
+
+.pricing-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 22px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pricing-card.featured {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.35);
+}
+
+.plan-tag {
+  align-self: flex-start;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--muted);
+}
+
+.plan-tag.popular {
+  background: rgba(59, 130, 246, 0.18);
+  color: #60a5fa;
+}
+
+.pricing-card h4 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.plan-price {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.plan-price strong {
+  font-size: 2.1rem;
+  color: var(--text);
+}
+
+.plan-price span {
+  font-size: 0.86rem;
+  color: var(--muted);
+}
+
+.plan-sub {
+  margin: 0;
+  font-size: 0.8rem;
+  color: #34d399;
+}
+
+.plan-features {
+  margin: 6px 0 12px;
+  padding-left: 18px;
+  font-size: 0.84rem;
+  color: var(--muted);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+}
+
 .landing-footer {
   margin-top: 48px;
   padding-top: 22px;

@@ -56,6 +56,7 @@ class SignUpPayload(BaseModel):
     name: str
     email: str
     company: str = ""
+    plan: str = "1 Month ($49)"
     password: str
 
 
@@ -64,16 +65,17 @@ class LoginPayload(BaseModel):
     password: str
 
 
-def send_admin_notification(name: str, email: str, company: str) -> tuple[bool, str]:
+def send_admin_notification(name: str, email: str, company: str, plan: str = "1 Month ($49)") -> tuple[bool, str]:
     resend_key = os.environ.get("RESEND_API_KEY", "").strip()
     notify_to = os.environ.get("ADMIN_NOTIFY_EMAIL", os.environ.get("SMTP_USER", "")).strip()
 
-    subject = f"[CloakPulse] New Client Signup Pending Activation: {name}"
+    subject = f"[CloakPulse] New Client Signup ({plan}): {name}"
     body = (
         f"A new client registered on CloakPulse and is waiting for your activation:\n\n"
         f"Name: {name}\n"
         f"Email: {email}\n"
         f"Company: {company or 'N/A'}\n"
+        f"Selected Plan: {plan}\n"
         f"Time: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n\n"
         f"Sign in as Admin on your dashboard and open 'Client Approvals' to Activate or Reject this account."
     )
@@ -160,7 +162,7 @@ def signup(payload: SignUpPayload):
     get_tenant_dir(user_id, seed_if_admin=False)
     save_rules(user_id, default_rules())
 
-    notified, notify_detail = send_admin_notification(name, email, company)
+    notified, notify_detail = send_admin_notification(name, email, company, payload.plan)
     return {
         "pending": True,
         "notified": notified,

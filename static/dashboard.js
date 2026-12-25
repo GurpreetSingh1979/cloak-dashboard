@@ -57,6 +57,7 @@ const el = {
   signupName: document.getElementById("signupName"),
   signupCompany: document.getElementById("signupCompany"),
   signupEmail: document.getElementById("signupEmail"),
+  signupPlan: document.getElementById("signupPlan"),
   signupPassword: document.getElementById("signupPassword"),
   signupError: document.getElementById("signupError"),
   signupSuccess: document.getElementById("signupSuccess"),
@@ -336,6 +337,13 @@ el.loginForm.addEventListener("submit", async (e) => {
   }
 });
 
+document.querySelectorAll("[data-select-plan]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    if (el.signupPlan) el.signupPlan.value = btn.dataset.selectPlan;
+    openAuthModal("signup");
+  });
+});
+
 el.signupForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   el.signupError.hidden = true;
@@ -348,6 +356,7 @@ el.signupForm.addEventListener("submit", async (e) => {
         name: el.signupName.value.trim(),
         company: el.signupCompany.value.trim(),
         email: el.signupEmail.value.trim(),
+        plan: el.signupPlan ? el.signupPlan.value : "1 Month ($49)",
         password: el.signupPassword.value,
       }),
     });

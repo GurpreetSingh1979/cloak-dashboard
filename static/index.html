@@ -109,6 +109,57 @@
     </section>
 
     <section class="features-section">
+      <h3>Simple, Transparent Pricing</h3>
+      <p class="section-sub">Choose a plan and request activation — no hidden per-click fees.</p>
+      <div class="pricing-grid">
+        <div class="pricing-card">
+          <span class="plan-tag">Starter</span>
+          <h4>1 Month Plan</h4>
+          <div class="plan-price"><strong>$49</strong><span>/ 1 month</span></div>
+          <p class="plan-sub">Billed monthly &bull; Full access</p>
+          <ul class="plan-features">
+            <li>Pure-RAM Bot &amp; Reviewer Filtering</li>
+            <li>Live Traffic Stream &amp; Charts</li>
+            <li>1-Click Shield &amp; Jitter Mode</li>
+            <li>Isolated Client Workspace</li>
+            <li>Email Support</li>
+          </ul>
+          <button type="button" class="btn btn-outline" data-select-plan="1 Month ($49)">Select 1 Month</button>
+        </div>
+
+        <div class="pricing-card featured">
+          <span class="plan-tag popular">Most Popular &bull; Save 12%</span>
+          <h4>3 Months Plan</h4>
+          <div class="plan-price"><strong>$129</strong><span>/ 3 months</span></div>
+          <p class="plan-sub">Just $43/month &bull; Best for active buyers</p>
+          <ul class="plan-features">
+            <li>Everything in 1 Month Plan</li>
+            <li>Multi-Geo &amp; Rotator Rules</li>
+            <li>Remote Server CSV Auto-Sync</li>
+            <li>1-Click /24 Subnet Blocking</li>
+            <li>Priority Activation</li>
+          </ul>
+          <button type="button" class="btn btn-primary" data-select-plan="3 Months ($129)">Select 3 Months</button>
+        </div>
+
+        <div class="pricing-card">
+          <span class="plan-tag">Pro Agency &bull; Save 22%</span>
+          <h4>6 Months Plan</h4>
+          <div class="plan-price"><strong>$229</strong><span>/ 6 months</span></div>
+          <p class="plan-sub">Just $38/month &bull; Maximum savings</p>
+          <ul class="plan-features">
+            <li>Everything in 3 Months Plan</li>
+            <li>Dedicated Setup &amp; Onboarding</li>
+            <li>Custom Country &amp; ASN Tuning</li>
+            <li>Priority Email Support</li>
+            <li>Full 6-Month Price Lock</li>
+          </ul>
+          <button type="button" class="btn btn-outline" data-select-plan="6 Months ($229)">Select 6 Months</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="features-section">
       <h3>Getting Started in 3 Simple Steps</h3>
       <div class="features-grid">
         <div class="feature-card">
@@ -311,6 +362,11 @@
           <input id="signupName" type="text" placeholder="Full Name" required />
           <input id="signupCompany" type="text" placeholder="Company / Team Name (optional)" />
           <input id="signupEmail" type="email" placeholder="Work Email" required />
+          <select id="signupPlan">
+            <option value="1 Month ($49)">1 Month Plan — $49</option>
+            <option value="3 Months ($129)" selected>3 Months Plan — $129 (Save 12%)</option>
+            <option value="6 Months ($229)">6 Months Plan — $229 (Save 22%)</option>
+          </select>
           <input id="signupPassword" type="password" minlength="6" placeholder="Password (min 6 chars)" required />
           <p id="signupError" class="text-bot" hidden></p>
           <p id="signupSuccess" class="text-human" hidden></p>
