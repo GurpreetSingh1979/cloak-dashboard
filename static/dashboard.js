@@ -292,6 +292,13 @@ async function bootDashboard() {
 // Landing & Auth Modal Triggers
 el.btnNavSignIn.addEventListener("click", () => openAuthModal("login"));
 el.btnHeroSignIn.addEventListener("click", () => openAuthModal("login"));
+const btnFooterSignIn = document.getElementById("btnFooterSignIn");
+if (btnFooterSignIn) {
+  btnFooterSignIn.addEventListener("click", (e) => {
+    e.preventDefault();
+    openAuthModal("login");
+  });
+}
 el.btnNavSignUp.addEventListener("click", () => openAuthModal("signup"));
 el.btnHeroSignUp.addEventListener("click", () => openAuthModal("signup"));
 el.btnCloseAuth.addEventListener("click", () => { el.authModal.hidden = true; });

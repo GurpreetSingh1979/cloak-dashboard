@@ -56,7 +56,7 @@
       </div>
     </section>
 
-    <section class="features-section">
+    <section id="archSection" class="features-section">
       <h3>How the Architecture Works (&lt; 1ms Decision Pipeline)</h3>
       <p class="section-sub">Every incoming click is evaluated in RAM on your origin server before any offer or redirect fires.</p>
       <div class="arch-flow">
@@ -86,7 +86,7 @@
       </div>
     </section>
 
-    <section class="features-section">
+    <section id="featuresSection" class="features-section">
       <h3>What This Dashboard Does</h3>
       <div class="features-grid">
         <div class="feature-card">
@@ -108,7 +108,7 @@
       </div>
     </section>
 
-    <section class="features-section">
+    <section id="pricingSection" class="features-section">
       <h3>Simple, Transparent Pricing</h3>
       <p class="section-sub">Choose a plan and request activation — no hidden per-click fees.</p>
       <div class="pricing-grid">
@@ -178,19 +178,40 @@
     </section>
 
     <footer class="landing-footer">
-      <div class="footer-grid">
-        <div>
+      <div class="footer-grid footer-4col">
+        <div class="footer-brand">
           <strong>CloakPulse Live</strong>
-          <p>Isolated Client Workspaces &bull; Admin-Verified Access &bull; Sub-1ms Filtering</p>
+          <p>Sub-millisecond pure-RAM traffic filtering, bot defense, and isolated client workspaces for performance marketers.</p>
+          <span class="footer-status"><span class="pulse-dot"></span> All Defense Nodes Operational</span>
+        </div>
+        <div>
+          <strong>Platform</strong>
+          <ul class="footer-links">
+            <li><a href="#archSection">Architecture (&lt;1ms)</a></li>
+            <li><a href="#featuresSection">Dashboard Features</a></li>
+            <li><a href="#pricingSection">Subscription Plans</a></li>
+            <li><a href="#" id="btnFooterSignIn">Client Sign In</a></li>
+          </ul>
+        </div>
+        <div>
+          <strong>Supported Stack</strong>
+          <ul class="footer-list">
+            <li>TrafficJunky &amp; Pop Networks</li>
+            <li>Cloudflare Workers &amp; PHP Origin</li>
+            <li>2,400+ Datacenter Subnets</li>
+            <li>130+ Hosting &amp; VPN ASNs</li>
+          </ul>
         </div>
         <div>
           <strong>Activation &amp; Support</strong>
           <p><a href="mailto:garry.fleetops@gmail.com">garry.fleetops@gmail.com</a></p>
+          <p>Admin-Verified Onboarding</p>
+          <p>24/7 Monitoring &amp; Rule Sync</p>
         </div>
-        <div class="footer-right">
-          <p>&copy; 2026 CloakPulse. All rights reserved.</p>
-          <p>Built for Performance Marketers &amp; Media Buyers</p>
-        </div>
+      </div>
+      <div class="footer-bottom">
+        <span>&copy; 2026 CloakPulse. All rights reserved.</span>
+        <span>Isolated Client Workspaces &bull; Strict Data Privacy</span>
       </div>
     </footer>
   </div>
