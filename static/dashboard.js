@@ -88,6 +88,7 @@ const el = {
   rotatorModal: document.getElementById("rotatorModal"),
   btnCloseRotator: document.getElementById("btnCloseRotator"),
   rotatorForm: document.getElementById("rotatorForm"),
+  safePageInput: document.getElementById("safePageInput"),
   moneyPagesInput: document.getElementById("moneyPagesInput"),
   whitelistIpsInput: document.getElementById("whitelistIpsInput"),
 };
@@ -224,6 +225,7 @@ async function loadRulesUI() {
   if (el.inpJitterMax) el.inpJitterMax.value = r.jitter_max_seconds ?? 132;
   if (el.inpJitterRatio) el.inpJitterRatio.value = r.jitter_safe_ratio_pct ?? 30;
   el.rulesSummaryText.textContent = `${r.counts.subnets} subnets • ${r.counts.isps} ISPs • ${r.counts.referrers} refs`;
+  if (el.safePageInput) el.safePageInput.value = r.safe_page || "index.html";
   el.moneyPagesInput.value = (r.money_pages || []).join("\n");
   el.whitelistIpsInput.value = (r.whitelist_ips || []).join("\n");
 }
@@ -736,6 +738,7 @@ el.rotatorForm.addEventListener("submit", async (e) => {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
+      safe_page: el.safePageInput ? el.safePageInput.value.trim() : "index.html",
       money_pages: el.moneyPagesInput.value.split("\n"),
       whitelist_ips: el.whitelistIpsInput.value.split("\n"),
     }),

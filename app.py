@@ -411,6 +411,7 @@ def default_rules() -> dict:
         "master_mode": "normal",
         "target_country": "DE,US,AT",
         "delivery_mode": "redirect",
+        "safe_page": "index.html",
         "jitter_enabled": False,
         "jitter_safe_ratio_pct": 30,
         "money_pages": [],
@@ -574,6 +575,7 @@ def get_rules(user: dict = Depends(get_current_user)):
         "target_country": rules.get("target_country", "DE,US,AT"),
         "allowed_countries": allowed,
         "delivery_mode": rules.get("delivery_mode", "redirect"),
+        "safe_page": rules.get("safe_page", "index.html"),
         "jitter_enabled": bool(rules.get("jitter_enabled", False)),
         "jitter_min_seconds": int(rules.get("jitter_min_seconds", 72)),
         "jitter_max_seconds": int(rules.get("jitter_max_seconds", 132)),
@@ -594,6 +596,7 @@ class RulesUpdatePayload(BaseModel):
     master_mode: Optional[str] = None
     target_country: Optional[str] = None
     delivery_mode: Optional[str] = None
+    safe_page: Optional[str] = None
     jitter_enabled: Optional[bool] = None
     jitter_min_seconds: Optional[int] = None
     jitter_max_seconds: Optional[int] = None
@@ -623,6 +626,8 @@ def update_rules(payload: RulesUpdatePayload, user: dict = Depends(get_current_u
         rules["target_country"] = ",".join(requested)
     if payload.delivery_mode is not None:
         rules["delivery_mode"] = payload.delivery_mode
+    if payload.safe_page is not None:
+        rules["safe_page"] = payload.safe_page.strip() or "index.html"
     if payload.jitter_enabled is not None:
         rules["jitter_enabled"] = payload.jitter_enabled
     if payload.jitter_min_seconds is not None:
