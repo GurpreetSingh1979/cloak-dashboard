@@ -575,7 +575,9 @@ def get_rules(user: dict = Depends(get_current_user)):
         "allowed_countries": allowed,
         "delivery_mode": rules.get("delivery_mode", "redirect"),
         "jitter_enabled": bool(rules.get("jitter_enabled", False)),
-        "jitter_safe_ratio_pct": rules.get("jitter_safe_ratio_pct", 30),
+        "jitter_min_seconds": int(rules.get("jitter_min_seconds", 72)),
+        "jitter_max_seconds": int(rules.get("jitter_max_seconds", 132)),
+        "jitter_safe_ratio_pct": int(rules.get("jitter_safe_ratio_pct", 30)),
         "money_pages": rules.get("money_pages", []),
         "whitelist_ips": rules.get("whitelist_ips", []),
         "counts": {
@@ -593,6 +595,9 @@ class RulesUpdatePayload(BaseModel):
     target_country: Optional[str] = None
     delivery_mode: Optional[str] = None
     jitter_enabled: Optional[bool] = None
+    jitter_min_seconds: Optional[int] = None
+    jitter_max_seconds: Optional[int] = None
+    jitter_safe_ratio_pct: Optional[int] = None
     money_pages: Optional[list[str]] = None
     whitelist_ips: Optional[list[str]] = None
 
@@ -620,6 +625,12 @@ def update_rules(payload: RulesUpdatePayload, user: dict = Depends(get_current_u
         rules["delivery_mode"] = payload.delivery_mode
     if payload.jitter_enabled is not None:
         rules["jitter_enabled"] = payload.jitter_enabled
+    if payload.jitter_min_seconds is not None:
+        rules["jitter_min_seconds"] = max(10, min(600, int(payload.jitter_min_seconds)))
+    if payload.jitter_max_seconds is not None:
+        rules["jitter_max_seconds"] = max(int(rules.get("jitter_min_seconds", 72)), min(900, int(payload.jitter_max_seconds)))
+    if payload.jitter_safe_ratio_pct is not None:
+        rules["jitter_safe_ratio_pct"] = max(0, min(100, int(payload.jitter_safe_ratio_pct)))
     if payload.money_pages is not None:
         rules["money_pages"] = [u.strip() for u in payload.money_pages if u.strip()]
     if payload.whitelist_ips is not None:

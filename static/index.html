@@ -347,15 +347,39 @@
         </div>
       </div>
       <div class="control-item">
-        <span class="control-label">Jitter Mode</span>
-        <button id="btnToggleJitter" class="btn btn-secondary btn-sm" type="button">OFF</button>
-      </div>
-      <div class="control-item">
         <span class="control-label">Rules Loaded</span>
         <span id="rulesSummaryText" class="muted-text">0 subnets &bull; 0 ISPs</span>
       </div>
       <div class="control-item">
         <button id="btnOpenRotatorModal" class="btn btn-outline btn-sm" type="button">Money Pages &amp; Whitelist</button>
+      </div>
+    </section>
+
+    <!-- Jitter Mode Rules Bar (Dedicated Line) -->
+    <section class="jitter-bar">
+      <div class="jitter-left">
+        <div class="control-item">
+          <span class="control-label">Jitter Mode</span>
+          <button id="btnToggleJitter" class="btn btn-secondary btn-sm" type="button">OFF</button>
+        </div>
+        <span class="muted-text">
+          Stealth Rule: Alternates Money Page &amp; Safe Page in randomized intervals to evade ad-network review bots.
+        </span>
+      </div>
+      <div class="jitter-inputs">
+        <label class="jitter-field">
+          <span>Min (sec)</span>
+          <input id="inpJitterMin" type="number" min="10" max="600" value="72" />
+        </label>
+        <label class="jitter-field">
+          <span>Max (sec)</span>
+          <input id="inpJitterMax" type="number" min="10" max="900" value="132" />
+        </label>
+        <label class="jitter-field">
+          <span>Safe Ratio (%)</span>
+          <input id="inpJitterRatio" type="number" min="0" max="100" value="30" />
+        </label>
+        <button id="btnSaveJitter" class="btn btn-primary btn-sm" type="button">Save Jitter Rules</button>
       </div>
     </section>
 

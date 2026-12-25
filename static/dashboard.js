@@ -47,6 +47,10 @@ const el = {
   inpCountries: document.getElementById("inpCountries"),
   btnSaveCountries: document.getElementById("btnSaveCountries"),
   btnToggleJitter: document.getElementById("btnToggleJitter"),
+  inpJitterMin: document.getElementById("inpJitterMin"),
+  inpJitterMax: document.getElementById("inpJitterMax"),
+  inpJitterRatio: document.getElementById("inpJitterRatio"),
+  btnSaveJitter: document.getElementById("btnSaveJitter"),
   rulesSummaryText: document.getElementById("rulesSummaryText"),
   btnOpenRotatorModal: document.getElementById("btnOpenRotatorModal"),
   kpiTotal: document.getElementById("kpiTotal"),
@@ -214,7 +218,11 @@ async function loadRulesUI() {
     el.statusPill.className = "badge badge-human";
   }
   el.btnToggleJitter.textContent = r.jitter_enabled ? "ON (Stealth)" : "OFF";
+  el.btnToggleJitter.className = r.jitter_enabled ? "btn btn-success btn-sm" : "btn btn-secondary btn-sm";
   el.btnToggleJitter.dataset.enabled = String(r.jitter_enabled);
+  if (el.inpJitterMin) el.inpJitterMin.value = r.jitter_min_seconds ?? 72;
+  if (el.inpJitterMax) el.inpJitterMax.value = r.jitter_max_seconds ?? 132;
+  if (el.inpJitterRatio) el.inpJitterRatio.value = r.jitter_safe_ratio_pct ?? 30;
   el.rulesSummaryText.textContent = `${r.counts.subnets} subnets • ${r.counts.isps} ISPs • ${r.counts.referrers} refs`;
   el.moneyPagesInput.value = (r.money_pages || []).join("\n");
   el.whitelistIpsInput.value = (r.whitelist_ips || []).join("\n");
@@ -655,6 +663,21 @@ el.btnToggleJitter.addEventListener("click", async () => {
   await apiFetch("/api/rules", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jitter_enabled: nextVal }) });
   await loadRulesUI();
 });
+
+if (el.btnSaveJitter) {
+  el.btnSaveJitter.addEventListener("click", async () => {
+    await apiFetch("/api/rules", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        jitter_min_seconds: parseInt(el.inpJitterMin.value, 10) || 72,
+        jitter_max_seconds: parseInt(el.inpJitterMax.value, 10) || 132,
+        jitter_safe_ratio_pct: parseInt(el.inpJitterRatio.value, 10) || 30,
+      }),
+    });
+    await loadRulesUI();
+  });
+}
 
 el.logCsvInput.addEventListener("change", async (e) => {
   const f = e.target.files?.[0];
