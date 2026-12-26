@@ -671,7 +671,7 @@ if (el.leadsTableBody) {
   el.leadsTableBody.addEventListener("click", async (e) => {
     const dmBtn = e.target.closest("[data-lead-dm]");
     if (dmBtn) {
-      const dm = `Hi! Saw you run paid traffic campaigns. We built CloakPulse (${window.location.origin}/) — a <1ms bot-defense & traffic-filtering dashboard (2,400+ datacenter subnets blocked, DE/AT/CH/US/AU, Desktop/Mobile, and 1-click index.php on your own domain). Plans start at $49/mo. Happy to activate a workspace if you'd like to try it!`;
+      const dm = `Hi! Saw your work with paid traffic campaigns. We built CloakPulse (${window.location.origin}/) to protect campaigns from suspension and block bot/scraper clicks in <1ms — separating real residential humans from ad-network review bots, 2,400+ datacenter subnets, and 130+ VPN/hosting ASNs (supports DE/AT/CH/US/AU, Desktop/Mobile, and 1-click index.php on your own domain). Plans start at $49/mo. Happy to set up a workspace for you to test!`;
       await navigator.clipboard.writeText(dm).catch(() => {});
       dmBtn.textContent = "Copied!";
       setTimeout(() => { dmBtn.textContent = "Copy DM"; }, 1500);
