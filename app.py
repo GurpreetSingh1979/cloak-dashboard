@@ -659,7 +659,7 @@ def admin_find_leads(payload: LeadSearchPayload, user: dict = Depends(get_curren
         "cpa_networks": "cpa affiliate network owner media buyer telegram email",
         "linkedin_buyers": "linkedin head of paid traffic media buyer performance marketing",
     }
-    query = payload.custom_query.strip() or niche_queries.get(payload.niche, niche_queries["media_buyers"])
+    query = payload.custom_query.strip() or niche_queries.get(payload.niche, niche_queries["suspension_help"])
 
     has_serper = bool(os.environ.get("SERPER_API_KEY", "").strip())
     err_msg = ""
