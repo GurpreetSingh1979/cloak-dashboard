@@ -228,6 +228,7 @@
       </div>
       <div class="topbar-actions">
         <span id="adminBadge" class="user-badge">Admin (admin@cloakpulse.io)</span>
+        <button id="btnAdminLeads" class="btn btn-success" type="button">AI Lead Finder</button>
         <button id="btnAdminMarketing" class="btn btn-primary" type="button">AI Ad Studio</button>
         <button id="btnAdminTestEmail" class="btn btn-outline" type="button">Test Email Alert</button>
         <button id="btnAdminRefresh" class="btn btn-secondary" type="button">Refresh</button>
@@ -539,6 +540,43 @@
         </form>
 
         <p class="auth-foot-note">Admin-verified onboarding &bull; Isolated client logs &amp; rules</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Admin AI Lead Finder Agent Modal -->
+  <div id="leadFinderModal" class="modal-backdrop" hidden>
+    <div class="modal" style="max-width:860px;">
+      <div class="modal-header">
+        <h3>AI Lead Finder Agent (Media Buyers &amp; Agencies)</h3>
+        <button id="btnCloseLeadFinder" class="btn-icon" type="button">&times;</button>
+      </div>
+      <div class="modal-body">
+        <form id="leadFinderForm" class="inline-input" style="flex-wrap:wrap;margin-bottom:12px;">
+          <select id="leadNiche">
+            <option value="media_buyers">TrafficJunky / ExoClick / Pop Buyers</option>
+            <option value="agencies">Performance Marketing Agencies</option>
+            <option value="affiliates">Reddit Affiliate Marketers</option>
+            <option value="linkedin_buyers">LinkedIn Media Buyers</option>
+          </select>
+          <input id="leadCustomQuery" type="text" placeholder="Or enter custom search query..." style="flex:1;min-width:220px;" />
+          <button type="submit" id="btnRunLeadAgent" class="btn btn-primary">Find Leads Now</button>
+          <button type="button" id="btnExportLeadsCsv" class="btn btn-secondary">Export CSV</button>
+        </form>
+        <p id="leadAgentStatus" class="muted-text" style="margin-bottom:10px;">Click "Find Leads Now" to discover public media buyer &amp; agency contacts.</p>
+        <div class="table-wrap" style="max-height:380px;overflow-y:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Prospect / Source</th>
+                <th>Contact / Link</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="leadsTableBody"></tbody>
+          </table>
+        </div>
       </div>
     </div>
   </div>

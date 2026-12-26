@@ -12,6 +12,16 @@ const el = {
   adminView: document.getElementById("adminView"),
   dashboardView: document.getElementById("dashboardView"),
   adminBadge: document.getElementById("adminBadge"),
+  btnAdminLeads: document.getElementById("btnAdminLeads"),
+  leadFinderModal: document.getElementById("leadFinderModal"),
+  btnCloseLeadFinder: document.getElementById("btnCloseLeadFinder"),
+  leadFinderForm: document.getElementById("leadFinderForm"),
+  leadNiche: document.getElementById("leadNiche"),
+  leadCustomQuery: document.getElementById("leadCustomQuery"),
+  btnRunLeadAgent: document.getElementById("btnRunLeadAgent"),
+  btnExportLeadsCsv: document.getElementById("btnExportLeadsCsv"),
+  leadAgentStatus: document.getElementById("leadAgentStatus"),
+  leadsTableBody: document.getElementById("leadsTableBody"),
   btnAdminMarketing: document.getElementById("btnAdminMarketing"),
   adStudioModal: document.getElementById("adStudioModal"),
   btnCloseAdStudio: document.getElementById("btnCloseAdStudio"),
@@ -576,6 +586,122 @@ el.btnAdminLogout.addEventListener("click", logout);
 el.btnAdminRefresh.addEventListener("click", loadAdminUsers);
 el.admSearch.addEventListener("input", loadAdminUsers);
 el.admStatusFilter.addEventListener("change", loadAdminUsers);
+
+function renderLeadsTable(leads) {
+  state.leadsCache = leads || [];
+  if (!leads || !leads.length) {
+    el.leadsTableBody.innerHTML = `<tr><td colspan="4" class="muted-text" style="text-align:center;padding:20px;">No leads saved yet. Click "Find Leads Now" above.</td></tr>`;
+    return;
+  }
+  el.leadsTableBody.innerHTML = leads.map((l) => {
+    const stBadge = l.status === "replied"
+      ? `<span class="badge badge-human">REPLIED</span>`
+      : l.status === "contacted"
+        ? `<span class="badge badge-shield">CONTACTED</span>`
+        : `<span class="badge badge-bot">NEW</span>`;
+    return `
+      <tr>
+        <td>
+          <strong>${esc(l.name)}</strong><br/>
+          <span class="muted-text">${esc(l.snippet || "")}</span>
+        </td>
+        <td>
+          <span class="mono">${esc(l.contact)}</span><br/>
+          <a href="${esc(l.source_url)}" target="_blank" rel="noopener" style="color:#60a5fa;font-size:0.76rem;">Open Source</a>
+        </td>
+        <td>${stBadge}</td>
+        <td>
+          <div class="inline-input" style="flex-wrap:wrap;">
+            <button type="button" class="btn btn-secondary btn-sm" data-lead-dm="${l.id}">Copy DM</button>
+            <button type="button" class="btn btn-outline btn-sm" data-lead-st="contacted" data-lid="${l.id}">Contacted</button>
+            <button type="button" class="btn btn-success btn-sm" data-lead-st="replied" data-lid="${l.id}">Replied</button>
+            <button type="button" class="btn btn-danger btn-sm" data-lead-del="${l.id}">Del</button>
+          </div>
+        </td>
+      </tr>`;
+  }).join("");
+}
+
+if (el.btnAdminLeads) {
+  el.btnAdminLeads.addEventListener("click", async () => {
+    el.leadFinderModal.hidden = false;
+    const res = await apiFetch("/api/admin/leads");
+    renderLeadsTable(await res.json());
+  });
+}
+if (el.btnCloseLeadFinder) {
+  el.btnCloseLeadFinder.addEventListener("click", () => { el.leadFinderModal.hidden = true; });
+}
+if (el.leadFinderForm) {
+  el.leadFinderForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    el.btnRunLeadAgent.disabled = true;
+    el.leadAgentStatus.textContent = "Searching public web for media buyers & agencies...";
+    try {
+      const res = await apiFetch("/api/admin/find-leads", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          niche: el.leadNiche.value,
+          custom_query: el.leadCustomQuery.value.trim(),
+        }),
+      });
+      const d = await res.json();
+      el.leadAgentStatus.textContent = `Found ${d.found} public results (${d.added} new leads saved).`;
+      renderLeadsTable(d.leads);
+    } catch (err) {
+      el.leadAgentStatus.textContent = err.message;
+    } finally {
+      el.btnRunLeadAgent.disabled = false;
+    }
+  });
+}
+if (el.leadsTableBody) {
+  el.leadsTableBody.addEventListener("click", async (e) => {
+    const dmBtn = e.target.closest("[data-lead-dm]");
+    if (dmBtn) {
+      const dm = `Hi! Saw you run paid traffic campaigns. We built CloakPulse (${window.location.origin}/) — a <1ms bot-defense & traffic-filtering dashboard (2,400+ datacenter subnets blocked, DE/AT/CH/US/AU, Desktop/Mobile, and 1-click index.php on your own domain). Plans start at $49/mo. Happy to activate a workspace if you'd like to try it!`;
+      await navigator.clipboard.writeText(dm).catch(() => {});
+      dmBtn.textContent = "Copied!";
+      setTimeout(() => { dmBtn.textContent = "Copy DM"; }, 1500);
+      return;
+    }
+    const stBtn = e.target.closest("[data-lead-st]");
+    if (stBtn) {
+      await apiFetch(`/api/admin/leads/${stBtn.dataset.lid}/status`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: stBtn.dataset.leadSt }),
+      });
+      const res = await apiFetch("/api/admin/leads");
+      renderLeadsTable(await res.json());
+      return;
+    }
+    const delBtn = e.target.closest("[data-lead-del]");
+    if (delBtn) {
+      await apiFetch(`/api/admin/leads/${delBtn.dataset.leadDel}`, { method: "DELETE" });
+      const res = await apiFetch("/api/admin/leads");
+      renderLeadsTable(await res.json());
+    }
+  });
+}
+if (el.btnExportLeadsCsv) {
+  el.btnExportLeadsCsv.addEventListener("click", () => {
+    const rows = state.leadsCache || [];
+    if (!rows.length) return;
+    const lines = ["Name,Channel,Contact,Source_URL,Status,Created_At"];
+    for (const r of rows) {
+      lines.push([r.name, r.channel, r.contact, r.source_url, r.status, r.created_at].map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(","));
+    }
+    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `cloakpulse_leads_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  });
+}
 
 if (el.btnAdminMarketing) {
   el.btnAdminMarketing.addEventListener("click", () => {

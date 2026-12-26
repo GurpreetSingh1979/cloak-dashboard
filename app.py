@@ -6,7 +6,9 @@ import re
 import shutil
 import smtplib
 import time
+import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
@@ -529,6 +531,118 @@ def admin_generate_ad(payload: AdGenPayload, user: dict = Depends(get_current_us
         "dm_script": dm_script,
         "targeting_tips": targeting_tips,
     }
+
+
+# ---------- Admin AI Lead Finder Agent ----------
+class LeadSearchPayload(BaseModel):
+    niche: str = "media_buyers"
+    custom_query: str = ""
+    limit: int = 12
+
+
+class LeadStatusPayload(BaseModel):
+    status: str  # "new" | "contacted" | "replied"
+
+
+def _extract_contact(text: str, url: str) -> str:
+    emails = re.findall(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", text or "")
+    tg = re.findall(r"(?:t\.me/|@)([a-zA-Z0-9_]{5,})", text or "")
+    parts = []
+    if emails:
+        parts.append(emails[0])
+    if tg:
+        parts.append(f"t.me/{tg[0]}")
+    return " | ".join(parts) if parts else url
+
+
+def _search_bing_rss(query: str, max_items: int = 12) -> list[dict]:
+    results = []
+    try:
+        rss_url = f"https://www.bing.com/search?q={urllib.parse.quote_plus(query)}&format=rss"
+        req = urllib.request.Request(
+            rss_url,
+            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"},
+        )
+        xml_bytes = urllib.request.urlopen(req, timeout=10).read()
+        root = ET.fromstring(xml_bytes)
+        for item in root.findall(".//item")[:max_items]:
+            title = (item.findtext("title") or "").strip()
+            link = (item.findtext("link") or "").strip()
+            desc = re.sub(r"<[^>]+>", " ", item.findtext("description") or "").strip()
+            desc = re.sub(r"\s+", " ", desc)
+            if title and link:
+                results.append({"title": title, "url": link, "snippet": desc})
+    except Exception:
+        pass
+    return results
+
+
+@app.get("/api/admin/leads")
+def admin_list_leads(user: dict = Depends(get_current_user)):
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Admin access required")
+    conn = get_conn()
+    rows = [dict(r) for r in conn.execute("SELECT * FROM leads ORDER BY id DESC LIMIT 100").fetchall()]
+    conn.close()
+    return rows
+
+
+@app.post("/api/admin/find-leads")
+def admin_find_leads(payload: LeadSearchPayload, user: dict = Depends(get_current_user)):
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Admin access required")
+
+    niche_queries = {
+        "media_buyers": '"media buyer" ("trafficjunky" OR "exoclick" OR "popads") ("@" OR "t.me" OR "contact")',
+        "agencies": '"performance marketing agency" "paid traffic" ("email" OR "@")',
+        "affiliates": 'site:reddit.com/r/affiliatemarketing ("trafficjunky" OR "bot traffic" OR "media buyer")',
+        "linkedin_buyers": 'site:linkedin.com/in ("Media Buyer" OR "Performance Marketer" OR "Affiliate Manager") "paid ads"',
+    }
+    query = payload.custom_query.strip() or niche_queries.get(payload.niche, niche_queries["media_buyers"])
+    found = _search_bing_rss(query, max_items=min(20, max(5, payload.limit)))
+
+    conn = get_conn()
+    added = 0
+    now_str = now_ist_str()
+    for item in found:
+        contact = _extract_contact(f"{item['title']} {item['snippet']}", item["url"])
+        cur = conn.execute(
+            """INSERT OR IGNORE INTO leads (name, channel, contact, source_url, snippet, status, created_at)
+               VALUES (?, ?, ?, ?, ?, 'new', ?)""",
+            (item["title"][:120], payload.niche, contact[:160], item["url"], item["snippet"][:300], now_str),
+        )
+        if cur.rowcount > 0:
+            added += 1
+
+    conn.commit()
+    rows = [dict(r) for r in conn.execute("SELECT * FROM leads ORDER BY id DESC LIMIT 100").fetchall()]
+    conn.close()
+    return {"found": len(found), "added": added, "query": query, "leads": rows}
+
+
+@app.post("/api/admin/leads/{lead_id}/status")
+def admin_update_lead_status(lead_id: int, payload: LeadStatusPayload, user: dict = Depends(get_current_user)):
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Admin access required")
+    st = payload.status.strip().lower()
+    if st not in {"new", "contacted", "replied"}:
+        raise HTTPException(status_code=400, detail="Invalid lead status")
+    conn = get_conn()
+    conn.execute("UPDATE leads SET status = ? WHERE id = ?", (st, lead_id))
+    conn.commit()
+    conn.close()
+    return {"ok": True}
+
+
+@app.delete("/api/admin/leads/{lead_id}")
+def admin_delete_lead(lead_id: int, user: dict = Depends(get_current_user)):
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Admin access required")
+    conn = get_conn()
+    conn.execute("DELETE FROM leads WHERE id = ?", (lead_id,))
+    conn.commit()
+    conn.close()
+    return {"ok": True}
 
 
 # ---------- Tenant Workspace Helpers ----------

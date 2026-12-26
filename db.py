@@ -92,6 +92,19 @@ def init_db() -> None:
     if "is_online" not in cols:
         cur.execute("ALTER TABLE users ADD COLUMN is_online INTEGER DEFAULT 0")
 
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS leads (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            channel TEXT DEFAULT '',
+            contact TEXT DEFAULT '',
+            source_url TEXT UNIQUE NOT NULL,
+            snippet TEXT DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'new',
+            created_at TEXT NOT NULL
+        )
+    """)
+
     # Seed default admin account if no users exist
     cur.execute("SELECT COUNT(*) FROM users")
     if cur.fetchone()[0] == 0:
