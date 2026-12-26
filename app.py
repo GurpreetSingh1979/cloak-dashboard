@@ -578,16 +578,20 @@ def _fetch_page_contacts(url: str) -> str:
         return url
 
 
-def _search_serper_google(query: str, max_items: int = 10) -> list[dict]:
+def _search_serper_google(query: str, max_items: int = 10) -> tuple[list[dict], str]:
     serper_key = os.environ.get("SERPER_API_KEY", "").strip()
     if not serper_key:
-        return []
+        return [], "No SERPER_API_KEY"
     results = []
     try:
         req = urllib.request.Request(
             "https://google.serper.dev/search",
             data=json.dumps({"q": query, "num": max_items}).encode("utf-8"),
-            headers={"X-API-KEY": serper_key, "Content-Type": "application/json"},
+            headers={
+                "X-API-KEY": serper_key,
+                "Content-Type": "application/json",
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+            },
             method="POST",
         )
         data = json.loads(urllib.request.urlopen(req, timeout=10).read().decode("utf-8"))
@@ -597,9 +601,11 @@ def _search_serper_google(query: str, max_items: int = 10) -> list[dict]:
             snippet = (item.get("snippet") or "").strip()
             if title and link and not any(j in link.lower() for j in _JUNK_DOMAINS):
                 results.append({"title": title, "url": link, "snippet": snippet})
-    except Exception:
-        pass
-    return results
+        return results, ""
+    except urllib.error.HTTPError as exc:
+        return [], f"Serper HTTP {exc.code}: {exc.read().decode('utf-8', errors='replace')[:120]}"
+    except Exception as exc:
+        return [], f"Serper error: {exc}"
 
 
 def _search_hn_algolia(query: str, max_items: int = 10) -> list[dict]:
@@ -651,7 +657,11 @@ def admin_find_leads(payload: LeadSearchPayload, user: dict = Depends(get_curren
     query = payload.custom_query.strip() or niche_queries.get(payload.niche, niche_queries["media_buyers"])
 
     has_serper = bool(os.environ.get("SERPER_API_KEY", "").strip())
-    found = _search_serper_google(query, max_items=min(15, max(5, payload.limit))) if has_serper else _search_hn_algolia("ad fraud bot traffic", max_items=10)
+    err_msg = ""
+    if has_serper:
+        found, err_msg = _search_serper_google(query, max_items=min(15, max(5, payload.limit)))
+    else:
+        found = _search_hn_algolia("ad fraud bot traffic", max_items=10)
 
     conn = get_conn()
     for junk in list(_JUNK_DOMAINS) + ["reverso.net", "support.microsoft.com", "shabdkosh.com", "techbaked.com", "vishwabharathihighschool.com"]:
@@ -678,6 +688,7 @@ def admin_find_leads(payload: LeadSearchPayload, user: dict = Depends(get_curren
         "found": len(found),
         "added": added,
         "source": "serper_google" if has_serper else "hn_stories_only",
+        "error": err_msg,
         "query": query,
         "leads": rows,
     }

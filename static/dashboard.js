@@ -654,7 +654,9 @@ if (el.leadFinderForm) {
         }),
       });
       const d = await res.json();
-      el.leadAgentStatus.textContent = `Found ${d.found} public results (${d.added} new leads saved).`;
+      el.leadAgentStatus.textContent = d.error
+        ? `Error: ${d.error}`
+        : `Found ${d.found} public results (${d.added} new leads saved).`;
       renderLeadsTable(d.leads);
     } catch (err) {
       el.leadAgentStatus.textContent = err.message;
