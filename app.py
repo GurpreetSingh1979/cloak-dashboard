@@ -536,6 +536,7 @@ def admin_generate_ad(payload: AdGenPayload, user: dict = Depends(get_current_us
 # ---------- Admin AI Lead Finder Agent ----------
 class LeadSearchPayload(BaseModel):
     niche: str = "media_buyers"
+    country: str = "us"
     custom_query: str = ""
     limit: int = 12
 
@@ -578,15 +579,18 @@ def _fetch_page_contacts(url: str) -> str:
         return url
 
 
-def _search_serper_google(query: str, max_items: int = 10) -> tuple[list[dict], str]:
+def _search_serper_google(query: str, max_items: int = 10, gl: str = "us") -> tuple[list[dict], str]:
     serper_key = os.environ.get("SERPER_API_KEY", "").strip()
     if not serper_key:
         return [], "No SERPER_API_KEY"
     results = []
     try:
+        body_payload = {"q": query, "num": max_items}
+        if gl and gl != "global":
+            body_payload["gl"] = gl
         req = urllib.request.Request(
             "https://google.serper.dev/search",
-            data=json.dumps({"q": query, "num": max_items}).encode("utf-8"),
+            data=json.dumps(body_payload).encode("utf-8"),
             headers={
                 "X-API-KEY": serper_key,
                 "Content-Type": "application/json",
@@ -659,7 +663,7 @@ def admin_find_leads(payload: LeadSearchPayload, user: dict = Depends(get_curren
     has_serper = bool(os.environ.get("SERPER_API_KEY", "").strip())
     err_msg = ""
     if has_serper:
-        found, err_msg = _search_serper_google(query, max_items=min(15, max(5, payload.limit)))
+        found, err_msg = _search_serper_google(query, max_items=min(15, max(5, payload.limit)), gl=payload.country.strip().lower())
     else:
         found = _search_hn_algolia("ad fraud bot traffic", max_items=10)
 

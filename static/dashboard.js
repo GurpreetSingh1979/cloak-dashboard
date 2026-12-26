@@ -17,6 +17,7 @@ const el = {
   btnCloseLeadFinder: document.getElementById("btnCloseLeadFinder"),
   leadFinderForm: document.getElementById("leadFinderForm"),
   leadNiche: document.getElementById("leadNiche"),
+  leadCountry: document.getElementById("leadCountry"),
   leadCustomQuery: document.getElementById("leadCustomQuery"),
   btnRunLeadAgent: document.getElementById("btnRunLeadAgent"),
   btnExportLeadsCsv: document.getElementById("btnExportLeadsCsv"),
@@ -650,6 +651,7 @@ if (el.leadFinderForm) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           niche: el.leadNiche.value,
+          country: el.leadCountry ? el.leadCountry.value : "us",
           custom_query: el.leadCustomQuery.value.trim(),
         }),
       });
