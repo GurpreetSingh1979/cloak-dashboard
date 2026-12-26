@@ -653,13 +653,13 @@ def admin_find_leads(payload: LeadSearchPayload, user: dict = Depends(get_curren
         raise HTTPException(status_code=403, detail="Admin access required")
 
     niche_queries = {
-        "suspension_help": "ad account suspended google meta ads appeal agency contact",
-        "bot_fraud": "stop bot traffic click fraud ad campaign ppc contact",
-        "adult_pop_buyers": "trafficjunky exoclick popads media buyer agency contact",
-        "cpa_networks": "cpa affiliate network owner media buyer telegram email",
-        "linkedin_buyers": "linkedin head of paid traffic media buyer performance marketing",
+        "adult_pop_buyers": "trafficjunky exoclick trafficstars media buyer telegram contact",
+        "cloaker_seekers": "ad cloaker safe page money page affiliate marketing",
+        "high_risk_verticals": "nutra dating sweeps casino media buyer paid traffic telegram",
+        "push_pop_buyers": "popads propellerads richads media buyer affiliate contact",
+        "affiliate_forums": "blackhatworld affiliatefix cloaker media buyer",
     }
-    query = payload.custom_query.strip() or niche_queries.get(payload.niche, niche_queries["suspension_help"])
+    query = payload.custom_query.strip() or niche_queries.get(payload.niche, niche_queries["adult_pop_buyers"])
 
     has_serper = bool(os.environ.get("SERPER_API_KEY", "").strip())
     err_msg = ""
