@@ -578,28 +578,46 @@ def _fetch_page_contacts(url: str) -> str:
         return url
 
 
-def _search_bing_rss(query: str, max_items: int = 12) -> list[dict]:
+def _search_serper_google(query: str, max_items: int = 10) -> list[dict]:
+    serper_key = os.environ.get("SERPER_API_KEY", "").strip()
+    if not serper_key:
+        return []
     results = []
     try:
-        rss_url = f"https://www.bing.com/search?q={urllib.parse.quote_plus(query)}&format=rss"
         req = urllib.request.Request(
-            rss_url,
-            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"},
+            "https://google.serper.dev/search",
+            data=json.dumps({"q": query, "num": max_items}).encode("utf-8"),
+            headers={"X-API-KEY": serper_key, "Content-Type": "application/json"},
+            method="POST",
         )
-        xml_bytes = urllib.request.urlopen(req, timeout=10).read()
-        root = ET.fromstring(xml_bytes)
-        for item in root.findall(".//item"):
-            title = (item.findtext("title") or "").strip()
-            link = (item.findtext("link") or "").strip()
-            desc = re.sub(r"<[^>]+>", " ", item.findtext("description") or "").strip()
-            desc = re.sub(r"\s+", " ", desc)
-            if not title or not link:
-                continue
-            if any(j in link.lower() for j in _JUNK_DOMAINS):
-                continue
-            results.append({"title": title, "url": link, "snippet": desc})
-            if len(results) >= max_items:
-                break
+        data = json.loads(urllib.request.urlopen(req, timeout=10).read().decode("utf-8"))
+        for item in data.get("organic", [])[:max_items]:
+            title = (item.get("title") or "").strip()
+            link = (item.get("link") or "").strip()
+            snippet = (item.get("snippet") or "").strip()
+            if title and link and not any(j in link.lower() for j in _JUNK_DOMAINS):
+                results.append({"title": title, "url": link, "snippet": snippet})
+    except Exception:
+        pass
+    return results
+
+
+def _search_hn_algolia(query: str, max_items: int = 10) -> list[dict]:
+    results = []
+    try:
+        url = f"https://hn.algolia.com/api/v1/search?query={urllib.parse.quote_plus(query)}&tags=story&hitsPerPage={max_items}"
+        data = json.loads(urllib.request.urlopen(url, timeout=10).read().decode("utf-8"))
+        for h in data.get("hits", []):
+            title = (h.get("title") or "").strip()
+            author = (h.get("author") or "").strip()
+            oid = h.get("objectID", "")
+            link = f"https://news.ycombinator.com/item?id={oid}" if oid else (h.get("url") or "")
+            if title and link:
+                results.append({
+                    "title": f"{title} (by {author})" if author else title,
+                    "url": link,
+                    "snippet": f"HN Author: https://news.ycombinator.com/user?id={author}" if author else "",
+                })
     except Exception:
         pass
     return results
@@ -610,6 +628,10 @@ def admin_list_leads(user: dict = Depends(get_current_user)):
     if user["role"] != "admin":
         raise HTTPException(status_code=403, detail="Admin access required")
     conn = get_conn()
+    # Remove any old dictionary/junk false-positives
+    for junk in list(_JUNK_DOMAINS) + ["reverso.net", "support.microsoft.com", "shabdkosh.com", "techbaked.com", "vishwabharathihighschool.com"]:
+        conn.execute("DELETE FROM leads WHERE source_url LIKE ?", (f"%{junk}%",))
+    conn.commit()
     rows = [dict(r) for r in conn.execute("SELECT * FROM leads ORDER BY id DESC LIMIT 100").fetchall()]
     conn.close()
     return rows
@@ -621,24 +643,25 @@ def admin_find_leads(payload: LeadSearchPayload, user: dict = Depends(get_curren
         raise HTTPException(status_code=403, detail="Admin access required")
 
     niche_queries = {
-        "media_buyers": "media buyer trafficjunky exoclick popads contact",
-        "agencies": "performance marketing agency paid traffic contact email",
-        "affiliates": "affiliate marketing forum media buyer paid ads",
-        "linkedin_buyers": "linkedin media buyer performance marketing paid ads",
+        "media_buyers": '"media buyer" ("trafficjunky" OR "exoclick" OR "popads")',
+        "agencies": '"performance marketing agency" "paid traffic" "contact"',
+        "affiliates": '"affiliate marketing" "bot traffic" OR "ad fraud"',
+        "linkedin_buyers": 'site:linkedin.com/in ("Media Buyer" OR "Performance Marketer") "paid ads"',
     }
     query = payload.custom_query.strip() or niche_queries.get(payload.niche, niche_queries["media_buyers"])
-    found = _search_bing_rss(query, max_items=min(15, max(5, payload.limit)))
+
+    has_serper = bool(os.environ.get("SERPER_API_KEY", "").strip())
+    found = _search_serper_google(query, max_items=min(15, max(5, payload.limit))) if has_serper else _search_hn_algolia("ad fraud bot traffic", max_items=10)
 
     conn = get_conn()
-    # Clean up any old dictionary false-positives
-    for junk in _JUNK_DOMAINS:
+    for junk in list(_JUNK_DOMAINS) + ["reverso.net", "support.microsoft.com", "shabdkosh.com", "techbaked.com", "vishwabharathihighschool.com"]:
         conn.execute("DELETE FROM leads WHERE source_url LIKE ?", (f"%{junk}%",))
 
     added = 0
     now_str = now_ist_str()
     for item in found:
         contact = _extract_contact(f"{item['title']} {item['snippet']}", item["url"])
-        if contact == item["url"]:
+        if has_serper and contact == item["url"]:
             contact = _fetch_page_contacts(item["url"])
         cur = conn.execute(
             """INSERT OR IGNORE INTO leads (name, channel, contact, source_url, snippet, status, created_at)
@@ -651,7 +674,13 @@ def admin_find_leads(payload: LeadSearchPayload, user: dict = Depends(get_curren
     conn.commit()
     rows = [dict(r) for r in conn.execute("SELECT * FROM leads ORDER BY id DESC LIMIT 100").fetchall()]
     conn.close()
-    return {"found": len(found), "added": added, "query": query, "leads": rows}
+    return {
+        "found": len(found),
+        "added": added,
+        "source": "serper_google" if has_serper else "hn_stories_only",
+        "query": query,
+        "leads": rows,
+    }
 
 
 @app.post("/api/admin/leads/{lead_id}/status")
