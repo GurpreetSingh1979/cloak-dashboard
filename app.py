@@ -544,15 +544,38 @@ class LeadStatusPayload(BaseModel):
     status: str  # "new" | "contacted" | "replied"
 
 
+_JUNK_DOMAINS = (
+    "wikipedia.org", "wiktionary.org", "cambridge.org", "merriam-webster.com",
+    "thesaurus.com", "thefreedictionary.com", "linguee.", "encyclo.nl",
+    "betekenis-definitie.nl", "dictionary.com", "urbandictionary.com",
+)
+
+
 def _extract_contact(text: str, url: str) -> str:
-    emails = re.findall(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", text or "")
-    tg = re.findall(r"(?:t\.me/|@)([a-zA-Z0-9_]{5,})", text or "")
+    raw_emails = re.findall(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", text or "")
+    emails = [
+        e for e in raw_emails
+        if not any(bad in e.lower() for bad in ("example.com", "sentry.io", "wixpress", ".png", ".jpg", ".svg", ".webp", "yourdomain"))
+    ]
+    tg = re.findall(r"t\.me/([a-zA-Z0-9_]{5,})", text or "")
     parts = []
     if emails:
         parts.append(emails[0])
     if tg:
         parts.append(f"t.me/{tg[0]}")
     return " | ".join(parts) if parts else url
+
+
+def _fetch_page_contacts(url: str) -> str:
+    try:
+        req = urllib.request.Request(
+            url,
+            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"},
+        )
+        html = urllib.request.urlopen(req, timeout=3).read(120_000).decode("utf-8", errors="replace")
+        return _extract_contact(html, url)
+    except Exception:
+        return url
 
 
 def _search_bing_rss(query: str, max_items: int = 12) -> list[dict]:
@@ -565,13 +588,18 @@ def _search_bing_rss(query: str, max_items: int = 12) -> list[dict]:
         )
         xml_bytes = urllib.request.urlopen(req, timeout=10).read()
         root = ET.fromstring(xml_bytes)
-        for item in root.findall(".//item")[:max_items]:
+        for item in root.findall(".//item"):
             title = (item.findtext("title") or "").strip()
             link = (item.findtext("link") or "").strip()
             desc = re.sub(r"<[^>]+>", " ", item.findtext("description") or "").strip()
             desc = re.sub(r"\s+", " ", desc)
-            if title and link:
-                results.append({"title": title, "url": link, "snippet": desc})
+            if not title or not link:
+                continue
+            if any(j in link.lower() for j in _JUNK_DOMAINS):
+                continue
+            results.append({"title": title, "url": link, "snippet": desc})
+            if len(results) >= max_items:
+                break
     except Exception:
         pass
     return results
@@ -593,19 +621,25 @@ def admin_find_leads(payload: LeadSearchPayload, user: dict = Depends(get_curren
         raise HTTPException(status_code=403, detail="Admin access required")
 
     niche_queries = {
-        "media_buyers": '"media buyer" ("trafficjunky" OR "exoclick" OR "popads") ("@" OR "t.me" OR "contact")',
-        "agencies": '"performance marketing agency" "paid traffic" ("email" OR "@")',
-        "affiliates": 'site:reddit.com/r/affiliatemarketing ("trafficjunky" OR "bot traffic" OR "media buyer")',
-        "linkedin_buyers": 'site:linkedin.com/in ("Media Buyer" OR "Performance Marketer" OR "Affiliate Manager") "paid ads"',
+        "media_buyers": "media buyer trafficjunky exoclick popads contact",
+        "agencies": "performance marketing agency paid traffic contact email",
+        "affiliates": "affiliate marketing forum media buyer paid ads",
+        "linkedin_buyers": "linkedin media buyer performance marketing paid ads",
     }
     query = payload.custom_query.strip() or niche_queries.get(payload.niche, niche_queries["media_buyers"])
-    found = _search_bing_rss(query, max_items=min(20, max(5, payload.limit)))
+    found = _search_bing_rss(query, max_items=min(15, max(5, payload.limit)))
 
     conn = get_conn()
+    # Clean up any old dictionary false-positives
+    for junk in _JUNK_DOMAINS:
+        conn.execute("DELETE FROM leads WHERE source_url LIKE ?", (f"%{junk}%",))
+
     added = 0
     now_str = now_ist_str()
     for item in found:
         contact = _extract_contact(f"{item['title']} {item['snippet']}", item["url"])
+        if contact == item["url"]:
+            contact = _fetch_page_contacts(item["url"])
         cur = conn.execute(
             """INSERT OR IGNORE INTO leads (name, channel, contact, source_url, snippet, status, created_at)
                VALUES (?, ?, ?, ?, ?, 'new', ?)""",
