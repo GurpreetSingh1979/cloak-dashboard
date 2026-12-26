@@ -407,6 +407,130 @@ def admin_test_email(user: dict = Depends(get_current_user)):
     return {"ok": ok, "detail": detail}
 
 
+class AdGenPayload(BaseModel):
+    platform: str = "telegram_whatsapp"
+    goal: str = "bot_defense"
+    tone: str = "direct"
+    brand_url: str = "https://cloak-dashboard-production.up.railway.app/"
+    custom_note: str = ""
+
+
+@app.post("/api/admin/generate-ad")
+def admin_generate_ad(payload: AdGenPayload, user: dict = Depends(get_current_user)):
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Admin access required")
+
+    url = (payload.brand_url or "https://cloak-dashboard-production.up.railway.app/").strip()
+    note = payload.custom_note.strip()
+    openai_key = os.environ.get("OPENAI_API_KEY", "").strip()
+
+    if openai_key:
+        try:
+            prompt = (
+                f"Write high-converting marketing copy for CloakPulse ({url}), a real-time (<1ms) traffic filtering, "
+                f"bot defense, geo/device targeting, and live analytics SaaS for media buyers.\n"
+                f"Plans: 1 Month $49, 3 Months $129, 6 Months $229. Support: garry.fleetops@gmail.com.\n"
+                f"Platform: {payload.platform}. Goal: {payload.goal}. Tone: {payload.tone}. Extra note: {note or 'None'}.\n"
+                f"If platform is google_meta_ads, avoid the word 'cloaker' and focus on 'bot protection & ad-fraud filtering'.\n"
+                f"Return JSON with keys: headline, post_copy, dm_script, targeting_tips."
+            )
+            req = urllib.request.Request(
+                "https://api.openai.com/v1/chat/completions",
+                data=json.dumps({
+                    "model": "gpt-4o-mini",
+                    "messages": [{"role": "user", "content": prompt}],
+                    "response_format": {"type": "json_object"},
+                }).encode("utf-8"),
+                headers={"Authorization": f"Bearer {openai_key}", "Content-Type": "application/json"},
+                method="POST",
+            )
+            raw = json.loads(urllib.request.urlopen(req, timeout=15).read().decode("utf-8"))
+            parsed = json.loads(raw["choices"][0]["message"]["content"])
+            return {"mode": "openai", **parsed}
+        except Exception:
+            pass
+
+    extra_line = f"\n{note}" if note else ""
+    if payload.platform == "google_meta_ads":
+        headline = "Stop Paying for Bot & Scraper Clicks — Filter Traffic in <1ms"
+        post_copy = (
+            f"Protect your ad budget from datacenter bots, scrapers, and non-target traffic.\n\n"
+            f"CloakPulse inspects every click before your page loads:\n"
+            f"- 2,400+ datacenter subnets & 130+ hosting/VPN ASNs blocked\n"
+            f"- Country (DE, AT, CH, US, AU) & Device (Desktop/Mobile) filtering\n"
+            f"- Live Human vs. Bot analytics + 1-click index.php connector\n\n"
+            f"Plans start at $49/mo ($129 for 3 mo, $229 for 6 mo).{extra_line}\n"
+            f"Request access: {url}"
+        )
+        targeting_tips = "Target interests: Media Buying, Performance Marketing, Affiliate Marketing, Google Ads, Ad Fraud Prevention. Avoid restricted terms in ad headlines."
+    elif payload.platform == "linkedin":
+        headline = "How Media Buyers Cut Wasted Ad Spend with Sub-1ms Bot Defense"
+        post_copy = (
+            f"Most performance campaigns lose 15-35% of clicks to datacenter bots, scrapers, and unwanted geos.\n\n"
+            f"We built CloakPulse to give media buyers and agencies full control:\n"
+            f"1. Pure-RAM Filtering (<1ms) blocking 2,400+ subnets & 130+ hosting/VPN ASNs\n"
+            f"2. Multi-Campaign, Geo & Device (Desktop/Mobile) targeting\n"
+            f"3. Live Traffic Stream with Site/Spot ID telemetry\n"
+            f"4. Custom Domain support via 1-click index.php connector\n\n"
+            f"Plans: $49 (1 mo) | $129 (3 mo) | $229 (6 mo).{extra_line}\n"
+            f"Request activation: {url}\n"
+            f"Contact: garry.fleetops@gmail.com\n\n"
+            f"#PerformanceMarketing #MediaBuying #AdTech #BotProtection #AffiliateMarketing"
+        )
+        targeting_tips = "Post Tuesday-Thursday mornings, attach a screenshot of the live CloakPulse dashboard, and reply to comments with the signup link."
+    elif payload.platform == "forums":
+        headline = "[CloakPulse] Sub-1ms Traffic Cloaker & Bot Defense | Multi-Campaign | From $49/mo"
+        post_copy = (
+            f"CloakPulse — Real-Time Traffic Filtering & Bot Defense for Media Buyers\n\n"
+            f"Key Features:\n"
+            f"- Sub-1ms Pure-RAM filtering (2,400+ datacenter subnets, 130+ VPN/hosting ASNs)\n"
+            f"- Multiple campaigns per account + Desktop/Mobile device targeting\n"
+            f"- Geo targeting (DE, AT, CH, US, AU & custom) + Jitter Stealth Mode\n"
+            f"- Live Human vs. Bot stream + TrafficJunky Site/Spot ID tracking\n"
+            f"- Hosted campaign link OR 1-click index.php for your own domain\n\n"
+            f"Pricing: $49 (1 Month) | $129 (3 Months) | $229 (6 Months){extra_line}\n"
+            f"Sign up for activation: {url} | Support: garry.fleetops@gmail.com"
+        )
+        targeting_tips = "Post in Marketplace / Traffic & Cloaking threads on BlackHatWorld, AffiliateFix, and STM Forum."
+    elif payload.platform == "ad_networks":
+        headline = "Stop Losing TrafficJunky & Pop Spend to Bots — Filter in <1ms"
+        post_copy = (
+            f"Running TrafficJunky, ExoClick, or Pop traffic?\n\n"
+            f"CloakPulse filters datacenter bots, spy tools, and wrong-country clicks in <1ms:\n"
+            f"- Track clean vs. bot-heavy Site & Spot IDs live\n"
+            f"- Desktop / Mobile device filter + Jitter Mode\n"
+            f"- Use our link or your own domain (1-click index.php)\n\n"
+            f"From $49/mo.{extra_line} Get started: {url}"
+        )
+        targeting_tips = "Run native/banner/pop placements targeting DE, US, AT, CH, AU desktop & mobile media-buyer traffic."
+    else:
+        headline = "Stop Losing Ad Spend to Bots & Scrapers — CloakPulse (<1ms)"
+        post_copy = (
+            f"CloakPulse filters bots, scrapers & spy tools in <1ms before your offer loads:\n"
+            f"- 2,400+ datacenter subnets & 130+ hosting/VPN ASNs blocked\n"
+            f"- Multi-campaign, Geo (DE/AT/CH/US/AU), Device & Jitter Mode\n"
+            f"- Live Human vs. Bot stream + Site/Spot ID analytics\n"
+            f"- Hosted link OR 1-click index.php on your own domain\n\n"
+            f"Plans: $49 (1 mo) | $129 (3 mo) | $229 (6 mo).{extra_line}\n"
+            f"Sign up: {url}"
+        )
+        targeting_tips = "Share in Telegram & WhatsApp media-buying groups, pinned messages, and direct DMs to active ad buyers."
+
+    dm_script = (
+        f"Hi! Saw you run paid traffic campaigns. We built CloakPulse ({url}) — a <1ms bot-defense & "
+        f"traffic-filtering dashboard (blocks 2,400+ datacenter subnets, supports DE/AT/CH/US/AU, Desktop/Mobile, "
+        f"and 1-click index.php on your own domain). Plans start at $49/mo. Happy to activate a workspace if you'd like to check it out!"
+    )
+
+    return {
+        "mode": "template",
+        "headline": headline,
+        "post_copy": post_copy,
+        "dm_script": dm_script,
+        "targeting_tips": targeting_tips,
+    }
+
+
 # ---------- Tenant Workspace Helpers ----------
 def default_rules() -> dict:
     return {

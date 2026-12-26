@@ -12,6 +12,21 @@ const el = {
   adminView: document.getElementById("adminView"),
   dashboardView: document.getElementById("dashboardView"),
   adminBadge: document.getElementById("adminBadge"),
+  btnAdminMarketing: document.getElementById("btnAdminMarketing"),
+  adStudioModal: document.getElementById("adStudioModal"),
+  btnCloseAdStudio: document.getElementById("btnCloseAdStudio"),
+  adStudioForm: document.getElementById("adStudioForm"),
+  adPlatform: document.getElementById("adPlatform"),
+  adTone: document.getElementById("adTone"),
+  adBrandUrl: document.getElementById("adBrandUrl"),
+  adCustomNote: document.getElementById("adCustomNote"),
+  adOutputBox: document.getElementById("adOutputBox"),
+  adOutHeadline: document.getElementById("adOutHeadline"),
+  adOutCopy: document.getElementById("adOutCopy"),
+  adOutDm: document.getElementById("adOutDm"),
+  adOutTips: document.getElementById("adOutTips"),
+  btnCopyAdPost: document.getElementById("btnCopyAdPost"),
+  btnCopyAdDm: document.getElementById("btnCopyAdDm"),
   btnAdminTestEmail: document.getElementById("btnAdminTestEmail"),
   btnAdminRefresh: document.getElementById("btnAdminRefresh"),
   btnAdminLogout: document.getElementById("btnAdminLogout"),
@@ -561,6 +576,51 @@ el.btnAdminLogout.addEventListener("click", logout);
 el.btnAdminRefresh.addEventListener("click", loadAdminUsers);
 el.admSearch.addEventListener("input", loadAdminUsers);
 el.admStatusFilter.addEventListener("change", loadAdminUsers);
+
+if (el.btnAdminMarketing) {
+  el.btnAdminMarketing.addEventListener("click", () => {
+    if (el.adBrandUrl && !el.adBrandUrl.value) el.adBrandUrl.value = window.location.origin + "/";
+    el.adStudioModal.hidden = false;
+  });
+}
+if (el.btnCloseAdStudio) {
+  el.btnCloseAdStudio.addEventListener("click", () => { el.adStudioModal.hidden = true; });
+}
+if (el.adStudioForm) {
+  el.adStudioForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const res = await apiFetch("/api/admin/generate-ad", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        platform: el.adPlatform.value,
+        tone: el.adTone.value,
+        brand_url: el.adBrandUrl.value.trim(),
+        custom_note: el.adCustomNote.value.trim(),
+      }),
+    });
+    const d = await res.json();
+    el.adOutHeadline.value = d.headline || "";
+    el.adOutCopy.value = d.post_copy || "";
+    el.adOutDm.value = d.dm_script || "";
+    el.adOutTips.textContent = d.targeting_tips ? `Targeting Tip: ${d.targeting_tips}` : "";
+    el.adOutputBox.hidden = false;
+  });
+}
+if (el.btnCopyAdPost) {
+  el.btnCopyAdPost.addEventListener("click", async () => {
+    await navigator.clipboard.writeText(el.adOutCopy.value).catch(() => {});
+    el.btnCopyAdPost.textContent = "Copied!";
+    setTimeout(() => { el.btnCopyAdPost.textContent = "Copy"; }, 1500);
+  });
+}
+if (el.btnCopyAdDm) {
+  el.btnCopyAdDm.addEventListener("click", async () => {
+    await navigator.clipboard.writeText(el.adOutDm.value).catch(() => {});
+    el.btnCopyAdDm.textContent = "Copied!";
+    setTimeout(() => { el.btnCopyAdDm.textContent = "Copy"; }, 1500);
+  });
+}
 
 el.btnAdminTestEmail.addEventListener("click", async () => {
   el.admTableStatus.textContent = "Sending test email...";

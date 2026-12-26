@@ -228,6 +228,7 @@
       </div>
       <div class="topbar-actions">
         <span id="adminBadge" class="user-badge">Admin (admin@cloakpulse.io)</span>
+        <button id="btnAdminMarketing" class="btn btn-primary" type="button">AI Ad Studio</button>
         <button id="btnAdminTestEmail" class="btn btn-outline" type="button">Test Email Alert</button>
         <button id="btnAdminRefresh" class="btn btn-secondary" type="button">Refresh</button>
         <button id="btnAdminLogout" class="btn btn-ghost" type="button">Sign Out</button>
@@ -538,6 +539,65 @@
         </form>
 
         <p class="auth-foot-note">Admin-verified onboarding &bull; Isolated client logs &amp; rules</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Admin AI Ad & Marketing Studio Modal -->
+  <div id="adStudioModal" class="modal-backdrop" hidden>
+    <div class="modal" style="max-width:640px;">
+      <div class="modal-header">
+        <h3>AI Ad &amp; Marketing Studio</h3>
+        <button id="btnCloseAdStudio" class="btn-icon" type="button">&times;</button>
+      </div>
+      <div class="modal-body">
+        <form id="adStudioForm" class="stack-form" style="margin-top:0;">
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+            <div class="field-group">
+              <label for="adPlatform">Channel / Platform</label>
+              <select id="adPlatform">
+                <option value="telegram_whatsapp">Telegram / WhatsApp Groups</option>
+                <option value="linkedin">LinkedIn Post</option>
+                <option value="forums">Affiliate Forums (BHW / STM)</option>
+                <option value="ad_networks">TrafficJunky / ExoClick / Pop</option>
+                <option value="google_meta_ads">Google / Meta Ads (Policy-Safe)</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label for="adTone">Tone</label>
+              <select id="adTone">
+                <option value="direct">Direct &amp;Punchy</option>
+                <option value="professional">Professional SaaS</option>
+                <option value="urgent">High-Urgency Offer</option>
+              </select>
+            </div>
+          </div>
+          <div class="field-group">
+            <label for="adBrandUrl">Your Website / Custom Domain URL</label>
+            <input id="adBrandUrl" type="url" value="https://cloak-dashboard-production.up.railway.app/" required />
+          </div>
+          <div class="field-group">
+            <label for="adCustomNote">Optional Offer / Note (e.g. 10% off first month)</label>
+            <input id="adCustomNote" type="text" placeholder="Optional promo or custom callout" />
+          </div>
+          <button type="submit" class="btn btn-primary">Generate Ad Copy &amp; DM Script</button>
+        </form>
+
+        <div id="adOutputBox" class="stack-form" style="margin-top:14px;" hidden>
+          <div class="field-group">
+            <label>Headline / Subject</label>
+            <input id="adOutHeadline" type="text" readonly />
+          </div>
+          <div class="field-group">
+            <label>Ad / Post Copy <button id="btnCopyAdPost" type="button" class="btn btn-secondary btn-sm" style="margin-left:8px;">Copy</button></label>
+            <textarea id="adOutCopy" rows="6" readonly></textarea>
+          </div>
+          <div class="field-group">
+            <label>Outreach DM Script <button id="btnCopyAdDm" type="button" class="btn btn-secondary btn-sm" style="margin-left:8px;">Copy</button></label>
+            <textarea id="adOutDm" rows="3" readonly></textarea>
+          </div>
+          <p id="adOutTips" class="muted-text"></p>
+        </div>
       </div>
     </div>
   </div>
