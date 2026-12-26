@@ -649,10 +649,10 @@ def admin_find_leads(payload: LeadSearchPayload, user: dict = Depends(get_curren
         raise HTTPException(status_code=403, detail="Admin access required")
 
     niche_queries = {
-        "media_buyers": '"media buyer" ("trafficjunky" OR "exoclick" OR "popads")',
-        "agencies": '"performance marketing agency" "paid traffic" "contact"',
-        "affiliates": '"affiliate marketing" "bot traffic" OR "ad fraud"',
-        "linkedin_buyers": 'site:linkedin.com/in ("Media Buyer" OR "Performance Marketer") "paid ads"',
+        "media_buyers": "media buyer trafficjunky exoclick popads contact",
+        "agencies": "performance marketing agency paid traffic contact",
+        "affiliates": "affiliate marketing bot traffic ad fraud forum",
+        "linkedin_buyers": "linkedin media buyer performance marketer paid ads",
     }
     query = payload.custom_query.strip() or niche_queries.get(payload.niche, niche_queries["media_buyers"])
 
