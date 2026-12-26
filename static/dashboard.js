@@ -625,8 +625,15 @@ function renderLeadsTable(leads) {
 if (el.btnAdminLeads) {
   el.btnAdminLeads.addEventListener("click", async () => {
     el.leadFinderModal.hidden = false;
-    const res = await apiFetch("/api/admin/leads");
-    renderLeadsTable(await res.json());
+    el.leadAgentStatus.textContent = "Loading saved leads...";
+    try {
+      const res = await apiFetch("/api/admin/leads");
+      const rows = await res.json();
+      el.leadAgentStatus.textContent = `${rows.length} saved lead(s). Click "Find Leads Now" to discover more.`;
+      renderLeadsTable(rows);
+    } catch (err) {
+      el.leadAgentStatus.textContent = err.message;
+    }
   });
 }
 if (el.btnCloseLeadFinder) {
