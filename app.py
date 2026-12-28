@@ -1274,12 +1274,27 @@ def _sync_rotation_after_edit(client_id: int, camp_id: str, rules: dict) -> None
 
 
 def _get_rotation_status(client_id: int, camp_id: str, rules: dict) -> dict:
+    all_configured = [r for r in (rules.get("money_page_rules") or []) if str(r.get("url", "")).strip()]
     active = _get_active_money_items(rules)
     if not active:
-        return {"has_timers": False, "active_url": "", "active_urls": [], "per_url_remaining": {}, "remaining_seconds": 0}
+        return {
+            "has_timers": False,
+            "exhausted": len(all_configured) > 0,
+            "active_url": "",
+            "active_urls": [],
+            "per_url_remaining": {},
+            "remaining_seconds": 0,
+        }
     has_timers = any(int(r.get("duration_minutes") or 0) > 0 for r in active)
     if not has_timers:
-        return {"has_timers": False, "active_url": "", "active_urls": [r["url"] for r in active], "per_url_remaining": {}, "remaining_seconds": 0}
+        return {
+            "has_timers": False,
+            "exhausted": False,
+            "active_url": "",
+            "active_urls": [r["url"] for r in active],
+            "per_url_remaining": {},
+            "remaining_seconds": 0,
+        }
 
     batch_size = max(1, min(len(active), int(rules.get("live_batch_size", 1))))
     key = f"{client_id}:{camp_id}"
@@ -1331,7 +1346,8 @@ def _get_rotation_status(client_id: int, camp_id: str, rules: dict) -> dict:
 
     live_list = list(live.keys())
     return {
-        "has_timers": True,
+        "has_timers": len(active) > 0,
+        "exhausted": len(active) == 0 and len(all_configured) > 0,
         "active_url": live_list[0] if live_list else "",
         "active_urls": live_list,
         "per_url_remaining": per_url_remaining,

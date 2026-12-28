@@ -305,6 +305,23 @@ function renderLiveStrip() {
   const rs = state.rotationStatus;
   const js = state.jitterStatus;
   const urls = rs?.active_urls || [];
+  if (rs?.exhausted) {
+    el.livePagesStrip.hidden = false;
+    el.liveStripCount.innerHTML = `<span class="badge badge-bot">EXHAUSTED</span>`;
+    el.liveStripItems.innerHTML = `
+      <div class="live-chip" style="border-color:rgba(239,68,68,0.5);width:100%;justify-content:space-between;">
+        <span class="text-bot"><strong>All Money Pages are exhausted</strong> (time cycle completed). Provide new Money Pages to continue.</span>
+        <button type="button" id="btnAddNewMpFromStrip" class="btn btn-primary btn-sm">+ Add New Money Pages</button>
+      </div>`;
+    const addBtn = document.getElementById("btnAddNewMpFromStrip");
+    if (addBtn) {
+      addBtn.addEventListener("click", async () => {
+        await loadRulesUI();
+        el.rotatorModal.hidden = false;
+      });
+    }
+    return;
+  }
   if (!urls.length) {
     el.livePagesStrip.hidden = true;
     el.liveStripItems.innerHTML = "";
