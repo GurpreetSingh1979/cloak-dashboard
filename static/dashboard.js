@@ -91,6 +91,9 @@ const el = {
   inpJitterMax: document.getElementById("inpJitterMax"),
   inpJitterRatio: document.getElementById("inpJitterRatio"),
   btnSaveJitter: document.getElementById("btnSaveJitter"),
+  livePagesStrip: document.getElementById("livePagesStrip"),
+  liveStripCount: document.getElementById("liveStripCount"),
+  liveStripItems: document.getElementById("liveStripItems"),
   rulesSummaryText: document.getElementById("rulesSummaryText"),
   btnOpenRotatorModal: document.getElementById("btnOpenRotatorModal"),
   kpiTotal: document.getElementById("kpiTotal"),
@@ -289,10 +292,31 @@ function updateCountdownBadges() {
   });
 }
 
+function renderLiveStrip() {
+  if (!el.livePagesStrip) return;
+  const rs = state.rotationStatus;
+  const urls = rs?.active_urls || [];
+  if (!urls.length) {
+    el.livePagesStrip.hidden = true;
+    el.liveStripItems.innerHTML = "";
+    return;
+  }
+  el.livePagesStrip.hidden = false;
+  el.liveStripCount.textContent = `${urls.length} live`;
+  el.liveStripItems.innerHTML = urls.map((u) => {
+    const sec = rs.per_url_remaining && rs.per_url_remaining[u] !== undefined
+      ? rs.per_url_remaining[u]
+      : null;
+    const badge = rs.has_timers && sec !== null && sec > 0
+      ? `<span class="badge badge-human mono">${formatCountdown(sec)}</span>`
+      : `<span class="badge badge-human">LIVE</span>`;
+    return `<div class="live-chip">${badge}<span class="mono">${esc(u)}</span></div>`;
+  }).join("");
+}
+
 function startCountdownTick() {
   if (state.countdownTimer) clearInterval(state.countdownTimer);
   state.countdownTimer = setInterval(() => {
-    if (!el.rotatorModal || el.rotatorModal.hidden) return;
     const rs = state.rotationStatus;
     if (rs && rs.has_timers && rs.per_url_remaining) {
       let needReload = false;
@@ -302,7 +326,8 @@ function startCountdownTick() {
           if (rs.per_url_remaining[u] === 0) needReload = true;
         }
       }
-      updateCountdownBadges();
+      renderLiveStrip();
+      if (el.rotatorModal && !el.rotatorModal.hidden) updateCountdownBadges();
       if (needReload) loadRulesUI().catch(() => {});
     }
   }, 1000);
@@ -364,6 +389,7 @@ async function loadRulesUI() {
   if (el.safePageInput) el.safePageInput.value = r.safe_page || "index.html";
   if (el.inpBatchSize) el.inpBatchSize.value = r.live_batch_size ?? 1;
   renderMoneyPageRows(r.money_page_rules || []);
+  renderLiveStrip();
   startCountdownTick();
   el.whitelistIpsInput.value = (r.whitelist_ips || []).join("\n");
 }

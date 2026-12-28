@@ -1239,7 +1239,6 @@ def _sync_rotation_after_edit(client_id: int, camp_id: str, rules: dict) -> None
     active_set = {r["url"] for r in active}
     batch_size = max(1, min(len(active), int(rules.get("live_batch_size", 1))))
     live = {u: ts for u, ts in st["live"].items() if u in active_set}
-    # Trim if batch size shrunk
     while len(live) > batch_size:
         oldest = min(live, key=lambda u: live[u])
         live.pop(oldest, None)
@@ -1259,35 +1258,44 @@ def _get_rotation_status(client_id: int, camp_id: str, rules: dict) -> dict:
     key = f"{client_id}:{camp_id}"
     now_t = time.time()
     dur_map = {r["url"]: int(r.get("duration_minutes") or 0) for r in active}
-    active_urls_ordered = [r["url"] for r in active]
 
     st = _MONEY_ROTATION_STATE.get(key)
     if not st or "live" not in st:
-        st = {"live": {}, "next_idx": 0}
+        st = {"live": {}}
         _MONEY_ROTATION_STATE[key] = st
 
     live: dict[str, float] = {u: ts for u, ts in st["live"].items() if u in dur_map}
 
-    # Expire any live URL whose own timer has elapsed
-    expired = []
+    # Auto-pause & disable any live URL whose timer has completed
+    expired_urls = set()
     for u, started_at in list(live.items()):
         d_min = dur_map.get(u, 0)
         if d_min > 0 and (now_t - started_at) >= (d_min * 60):
-            expired.append(u)
+            expired_urls.add(u)
             live.pop(u, None)
 
-    # Fill up to batch_size from the queue in round-robin order
-    next_idx = int(st.get("next_idx", 0)) % len(active_urls_ordered)
-    attempts = 0
-    while len(live) < batch_size and attempts < len(active_urls_ordered) * 2:
-        cand = active_urls_ordered[next_idx]
-        next_idx = (next_idx + 1) % len(active_urls_ordered)
-        attempts += 1
-        if cand not in live and (cand not in expired or len(active_urls_ordered) <= batch_size):
-            live[cand] = now_t
+    if expired_urls:
+        page_rules = rules.get("money_page_rules") or []
+        for item in page_rules:
+            if item.get("url") in expired_urls:
+                item["enabled"] = False
+        rules["money_page_rules"] = page_rules
+        rules["money_pages"] = [r["url"] for r in page_rules if r.get("enabled", True)]
+        save_campaign_rules(client_id, camp_id, rules)
+        active = _get_active_money_items(rules)
+        dur_map = {r["url"]: int(r.get("duration_minutes") or 0) for r in active}
+
+    # Fill empty slots strictly in sequential order from remaining enabled URLs
+    if active:
+        batch_size = max(1, min(len(active), int(rules.get("live_batch_size", 1))))
+        for item in active:
+            if len(live) >= batch_size:
+                break
+            u = item["url"]
+            if u not in live:
+                live[u] = now_t
 
     st["live"] = live
-    st["next_idx"] = next_idx
 
     per_url_remaining = {}
     for u, started_at in live.items():

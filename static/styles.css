@@ -173,6 +173,40 @@ body {
   color: var(--muted);
   pointer-events: none;
 }
+
+.live-strip {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px 16px;
+  margin-bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.live-strip-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.live-strip-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.live-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--surface-2);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 0.78rem;
+}
 .control-label, label { color: var(--muted); font-size: 0.78rem; font-weight: 600; }
 .inline-input { display: flex; gap: 6px; }
 
