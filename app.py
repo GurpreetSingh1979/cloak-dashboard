@@ -1578,7 +1578,7 @@ if (file_exists(__DIR__ . '/' . $target)) {{
     return Response(
         content=php_code,
         media_type="application/x-httpd-php",
-        headers={"Content-Disposition": f'attachment; filename="index_{camp_id}.php"'},
+        headers={"Content-Disposition": 'attachment; filename="index.php"'},
     )
 
 

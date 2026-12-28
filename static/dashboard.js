@@ -1048,7 +1048,7 @@ if (el.btnDownloadConnector) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `index_${state.activeCampaign}.php`;
+    a.download = "index.php";
     a.click();
     URL.revokeObjectURL(url);
   });
