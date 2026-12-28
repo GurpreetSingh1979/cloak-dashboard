@@ -1109,12 +1109,24 @@ def activate_money_page_now(payload: ActivateMoneyPagePayload, user: dict = Depe
     rules = get_campaign_rules(user["id"], payload.camp_id)
     active = _get_active_money_items(rules)
     target_url = payload.url.strip()
-    for idx, item in enumerate(active):
-        if item["url"] == target_url:
-            key = f"{user['id']}:{payload.camp_id}"
-            _MONEY_ROTATION_STATE[key] = {"idx": idx, "url": target_url, "started_at": time.time()}
-            return {"ok": True, "active_url": target_url}
-    raise HTTPException(status_code=400, detail="Save Rules first or ensure this URL is Active")
+    active_urls = [item["url"] for item in active]
+    if target_url not in active_urls:
+        raise HTTPException(status_code=400, detail="Save Rules first or ensure this URL is Active")
+    key = f"{user['id']}:{payload.camp_id}"
+    batch_size = max(1, min(len(active), int(rules.get("live_batch_size", 1))))
+    st = _MONEY_ROTATION_STATE.get(key) or {"live": {}, "next_idx": 0}
+    live = st.get("live", {})
+    now_t = time.time()
+    if target_url not in live:
+        if len(live) >= batch_size and live:
+            oldest_url = min(live, key=lambda u: live[u])
+            live.pop(oldest_url, None)
+        live[target_url] = now_t
+    else:
+        live[target_url] = now_t
+    st["live"] = live
+    _MONEY_ROTATION_STATE[key] = st
+    return {"ok": True, "active_url": target_url}
 
 
 class QuickBlockPayload(BaseModel):
@@ -1222,48 +1234,73 @@ def _sync_rotation_after_edit(client_id: int, camp_id: str, rules: dict) -> None
     if not active or not any(int(r.get("duration_minutes") or 0) > 0 for r in active):
         _MONEY_ROTATION_STATE.pop(key, None)
         return
-    if st and st.get("url"):
-        for idx, item in enumerate(active):
-            if item["url"] == st["url"]:
-                st["idx"] = idx
-                return
-    _MONEY_ROTATION_STATE[key] = {"idx": 0, "url": active[0]["url"], "started_at": time.time()}
+    if not st or "live" not in st:
+        return
+    active_set = {r["url"] for r in active}
+    batch_size = max(1, min(len(active), int(rules.get("live_batch_size", 1))))
+    live = {u: ts for u, ts in st["live"].items() if u in active_set}
+    # Trim if batch size shrunk
+    while len(live) > batch_size:
+        oldest = min(live, key=lambda u: live[u])
+        live.pop(oldest, None)
+    st["live"] = live
+    _MONEY_ROTATION_STATE[key] = st
 
 
 def _get_rotation_status(client_id: int, camp_id: str, rules: dict) -> dict:
     active = _get_active_money_items(rules)
     if not active:
-        return {"has_timers": False, "active_url": "", "active_urls": [], "remaining_seconds": 0}
+        return {"has_timers": False, "active_url": "", "active_urls": [], "per_url_remaining": {}, "remaining_seconds": 0}
     has_timers = any(int(r.get("duration_minutes") or 0) > 0 for r in active)
     if not has_timers:
-        return {"has_timers": False, "active_url": "", "active_urls": [r["url"] for r in active], "remaining_seconds": 0}
+        return {"has_timers": False, "active_url": "", "active_urls": [r["url"] for r in active], "per_url_remaining": {}, "remaining_seconds": 0}
 
     batch_size = max(1, min(len(active), int(rules.get("live_batch_size", 1))))
     key = f"{client_id}:{camp_id}"
     now_t = time.time()
-    st = _MONEY_ROTATION_STATE.get(key)
-    if not st or st.get("idx", 0) >= len(active):
-        st = {"idx": 0, "url": active[0]["url"], "started_at": now_t}
-        _MONEY_ROTATION_STATE[key] = st
-    else:
-        batch_slice = [active[(st["idx"] + offset) % len(active)] for offset in range(batch_size)]
-        batch_durs = [int(x.get("duration_minutes") or 0) for x in batch_slice if int(x.get("duration_minutes") or 0) > 0]
-        cur_dur = max(batch_durs) if batch_durs else 0
-        if cur_dur > 0 and (now_t - st["started_at"]) >= (cur_dur * 60):
-            st["idx"] = (st["idx"] + batch_size) % len(active)
-            st["url"] = active[st["idx"]]["url"]
-            st["started_at"] = now_t
+    dur_map = {r["url"]: int(r.get("duration_minutes") or 0) for r in active}
+    active_urls_ordered = [r["url"] for r in active]
 
-    batch_slice = [active[(st["idx"] + offset) % len(active)] for offset in range(batch_size)]
-    batch_durs = [int(x.get("duration_minutes") or 0) for x in batch_slice if int(x.get("duration_minutes") or 0) > 0]
-    cur_dur = max(batch_durs) if batch_durs else 0
-    remaining = max(0, int((cur_dur * 60) - (now_t - st["started_at"]))) if cur_dur > 0 else 0
-    active_urls = [x["url"] for x in batch_slice]
+    st = _MONEY_ROTATION_STATE.get(key)
+    if not st or "live" not in st:
+        st = {"live": {}, "next_idx": 0}
+        _MONEY_ROTATION_STATE[key] = st
+
+    live: dict[str, float] = {u: ts for u, ts in st["live"].items() if u in dur_map}
+
+    # Expire any live URL whose own timer has elapsed
+    expired = []
+    for u, started_at in list(live.items()):
+        d_min = dur_map.get(u, 0)
+        if d_min > 0 and (now_t - started_at) >= (d_min * 60):
+            expired.append(u)
+            live.pop(u, None)
+
+    # Fill up to batch_size from the queue in round-robin order
+    next_idx = int(st.get("next_idx", 0)) % len(active_urls_ordered)
+    attempts = 0
+    while len(live) < batch_size and attempts < len(active_urls_ordered) * 2:
+        cand = active_urls_ordered[next_idx]
+        next_idx = (next_idx + 1) % len(active_urls_ordered)
+        attempts += 1
+        if cand not in live and (cand not in expired or len(active_urls_ordered) <= batch_size):
+            live[cand] = now_t
+
+    st["live"] = live
+    st["next_idx"] = next_idx
+
+    per_url_remaining = {}
+    for u, started_at in live.items():
+        d_min = dur_map.get(u, 0)
+        per_url_remaining[u] = max(0, int((d_min * 60) - (now_t - started_at))) if d_min > 0 else 0
+
+    live_list = list(live.keys())
     return {
         "has_timers": True,
-        "active_url": active_urls[0],
-        "active_urls": active_urls,
-        "remaining_seconds": remaining,
+        "active_url": live_list[0] if live_list else "",
+        "active_urls": live_list,
+        "per_url_remaining": per_url_remaining,
+        "remaining_seconds": per_url_remaining.get(live_list[0], 0) if live_list else 0,
     }
 
 

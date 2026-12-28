@@ -276,8 +276,11 @@ function updateCountdownBadges() {
     } else if (!rs || !rs.has_timers || dur === 0) {
       cd.textContent = "No Timer";
       cd.className = "mp-countdown muted-text";
-    } else if ((rs.active_urls && rs.active_urls.includes(url)) || (rs.active_url && url === rs.active_url)) {
-      cd.textContent = `LIVE ${formatCountdown(rs.remaining_seconds)}`;
+    } else if (rs.active_urls && rs.active_urls.includes(url)) {
+      const perSec = rs.per_url_remaining && rs.per_url_remaining[url] !== undefined
+        ? rs.per_url_remaining[url]
+        : rs.remaining_seconds;
+      cd.textContent = dur > 0 ? `LIVE ${formatCountdown(perSec)}` : "LIVE (Always)";
       cd.className = "mp-countdown badge badge-human mono";
     } else {
       cd.innerHTML = `Queued <button type="button" class="btn btn-primary btn-sm mp-go-live" style="padding:2px 6px;font-size:0.68rem;margin-left:4px;">Go Live</button>`;
@@ -290,13 +293,17 @@ function startCountdownTick() {
   if (state.countdownTimer) clearInterval(state.countdownTimer);
   state.countdownTimer = setInterval(() => {
     if (!el.rotatorModal || el.rotatorModal.hidden) return;
-    if (state.rotationStatus && state.rotationStatus.has_timers) {
-      if (state.rotationStatus.remaining_seconds > 0) {
-        state.rotationStatus.remaining_seconds -= 1;
-        updateCountdownBadges();
-      } else {
-        loadRulesUI().catch(() => {});
+    const rs = state.rotationStatus;
+    if (rs && rs.has_timers && rs.per_url_remaining) {
+      let needReload = false;
+      for (const u of Object.keys(rs.per_url_remaining)) {
+        if (rs.per_url_remaining[u] > 0) {
+          rs.per_url_remaining[u] -= 1;
+          if (rs.per_url_remaining[u] === 0) needReload = true;
+        }
       }
+      updateCountdownBadges();
+      if (needReload) loadRulesUI().catch(() => {});
     }
   }, 1000);
 }
