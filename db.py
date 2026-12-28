@@ -121,5 +121,8 @@ def init_db() -> None:
         )
     else:
         cur.execute("UPDATE users SET status = 'active' WHERE role = 'admin'")
+        env_admin_pw = os.environ.get("ADMIN_PASSWORD", "").strip()
+        if env_admin_pw:
+            cur.execute("UPDATE users SET password_hash = ? WHERE role = 'admin'", (hash_password(env_admin_pw),))
     conn.commit()
     conn.close()

@@ -409,6 +409,28 @@ def admin_test_email(user: dict = Depends(get_current_user)):
     return {"ok": ok, "detail": detail}
 
 
+class ChangePasswordPayload(BaseModel):
+    current_password: str
+    new_password: str
+
+
+@app.post("/api/admin/change-password")
+def admin_change_password(payload: ChangePasswordPayload, user: dict = Depends(get_current_user)):
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Admin access required")
+    if len(payload.new_password) < 6:
+        raise HTTPException(status_code=400, detail="New password must be at least 6 characters")
+    conn = get_conn()
+    row = conn.execute("SELECT password_hash FROM users WHERE id = ?", (user["id"],)).fetchone()
+    if not row or not verify_password(payload.current_password, row["password_hash"]):
+        conn.close()
+        raise HTTPException(status_code=401, detail="Current password is incorrect")
+    conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (hash_password(payload.new_password), user["id"]))
+    conn.commit()
+    conn.close()
+    return {"ok": True, "message": "Admin password updated successfully"}
+
+
 class AdGenPayload(BaseModel):
     platform: str = "telegram_whatsapp"
     goal: str = "bot_defense"

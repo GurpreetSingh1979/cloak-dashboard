@@ -39,6 +39,13 @@ const el = {
   btnCopyAdPost: document.getElementById("btnCopyAdPost"),
   btnCopyAdDm: document.getElementById("btnCopyAdDm"),
   btnAdminTestEmail: document.getElementById("btnAdminTestEmail"),
+  btnAdminChangePass: document.getElementById("btnAdminChangePass"),
+  adminPassModal: document.getElementById("adminPassModal"),
+  btnCloseAdminPass: document.getElementById("btnCloseAdminPass"),
+  adminPassForm: document.getElementById("adminPassForm"),
+  admCurrPass: document.getElementById("admCurrPass"),
+  admNewPass: document.getElementById("admNewPass"),
+  admPassMsg: document.getElementById("admPassMsg"),
   btnAdminRefresh: document.getElementById("btnAdminRefresh"),
   btnAdminLogout: document.getElementById("btnAdminLogout"),
   admTotalClients: document.getElementById("admTotalClients"),
@@ -756,6 +763,38 @@ if (el.btnCopyAdDm) {
     await navigator.clipboard.writeText(el.adOutDm.value).catch(() => {});
     el.btnCopyAdDm.textContent = "Copied!";
     setTimeout(() => { el.btnCopyAdDm.textContent = "Copy"; }, 1500);
+  });
+}
+
+if (el.btnAdminChangePass) {
+  el.btnAdminChangePass.addEventListener("click", () => {
+    el.admPassMsg.textContent = "";
+    el.adminPassForm.reset();
+    el.adminPassModal.hidden = false;
+  });
+}
+if (el.btnCloseAdminPass) {
+  el.btnCloseAdminPass.addEventListener("click", () => { el.adminPassModal.hidden = true; });
+}
+if (el.adminPassForm) {
+  el.adminPassForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    el.admPassMsg.textContent = "Updating...";
+    try {
+      const res = await apiFetch("/api/admin/change-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          current_password: el.admCurrPass.value,
+          new_password: el.admNewPass.value,
+        }),
+      });
+      const d = await res.json();
+      el.admPassMsg.textContent = d.message || "Password updated!";
+      el.adminPassForm.reset();
+    } catch (err) {
+      el.admPassMsg.textContent = err.message;
+    }
   });
 }
 

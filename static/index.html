@@ -231,6 +231,7 @@
         <button id="btnAdminLeads" class="btn btn-success" type="button">AI Lead Finder</button>
         <button id="btnAdminMarketing" class="btn btn-primary" type="button">AI Ad Studio</button>
         <button id="btnAdminTestEmail" class="btn btn-outline" type="button">Test Email Alert</button>
+        <button id="btnAdminChangePass" class="btn btn-secondary" type="button">Change Password</button>
         <button id="btnAdminRefresh" class="btn btn-secondary" type="button">Refresh</button>
         <button id="btnAdminLogout" class="btn btn-ghost" type="button">Sign Out</button>
       </div>
@@ -540,6 +541,30 @@
         </form>
 
         <p class="auth-foot-note">Admin-verified onboarding &bull; Isolated client logs &amp; rules</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Admin Change Password Modal -->
+  <div id="adminPassModal" class="modal-backdrop" hidden>
+    <div class="modal" style="max-width:440px;">
+      <div class="modal-header">
+        <h3>Change Admin Password</h3>
+        <button id="btnCloseAdminPass" class="btn-icon" type="button">&times;</button>
+      </div>
+      <div class="modal-body">
+        <form id="adminPassForm" class="stack-form" style="margin-top:0;">
+          <div class="field-group">
+            <label for="admCurrPass">Current Password</label>
+            <input id="admCurrPass" type="password" required />
+          </div>
+          <div class="field-group">
+            <label for="admNewPass">New Password (min 6 chars)</label>
+            <input id="admNewPass" type="password" minlength="6" required />
+          </div>
+          <p id="admPassMsg" class="muted-text" style="margin:0;"></p>
+          <button type="submit" class="btn btn-primary">Update Password</button>
+        </form>
       </div>
     </div>
   </div>
