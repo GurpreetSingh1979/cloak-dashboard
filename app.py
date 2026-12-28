@@ -990,6 +990,7 @@ def get_rules(camp_id: str = Query("default"), user: dict = Depends(get_current_
     conn.close()
     allowed = (u_row["allowed_countries"] if u_row else "") or ""
     rot_status = _get_rotation_status(user["id"], camp_id, rules)
+    jitter_status = _get_jitter_status(user["id"], camp_id, rules)
     return {
         "camp_id": camp_id,
         "master_mode": rules.get("master_mode", "normal"),
@@ -1003,6 +1004,7 @@ def get_rules(camp_id: str = Query("default"), user: dict = Depends(get_current_
         "jitter_min_seconds": int(rules.get("jitter_min_seconds", 72)),
         "jitter_max_seconds": int(rules.get("jitter_max_seconds", 132)),
         "jitter_safe_ratio_pct": int(rules.get("jitter_safe_ratio_pct", 30)),
+        "jitter_status": jitter_status,
         "money_pages": rules.get("money_pages", []),
         "money_page_rules": rules.get("money_page_rules") or [
             {"url": u, "enabled": True, "duration_minutes": 0}
@@ -1068,6 +1070,8 @@ def update_rules(payload: RulesUpdatePayload, user: dict = Depends(get_current_u
         rules["live_batch_size"] = max(1, min(100, int(payload.live_batch_size)))
     if payload.jitter_enabled is not None:
         rules["jitter_enabled"] = payload.jitter_enabled
+        if not payload.jitter_enabled:
+            _JITTER_STATE.pop(f"{user['id']}:{payload.camp_id}", None)
     if payload.jitter_min_seconds is not None:
         rules["jitter_min_seconds"] = max(10, min(600, int(payload.jitter_min_seconds)))
     if payload.jitter_max_seconds is not None:
@@ -1216,8 +1220,31 @@ def sync_remote_log(payload: RemoteSyncPayload, user: dict = Depends(get_current
 
 # ---------- Live Cloaker Campaign Endpoint (/c/{client_id}) ----------
 _MASTER_DEFENSE_CACHE: dict | None = None
-_JITTER_STATE: dict[int, dict] = {}
+_JITTER_STATE: dict[str, dict] = {}
 _MONEY_ROTATION_STATE: dict[str, dict] = {}
+
+
+def _get_jitter_status(client_id: int, camp_id: str, rules: dict) -> dict:
+    key = f"{client_id}:{camp_id}"
+    if not rules.get("jitter_enabled"):
+        _JITTER_STATE.pop(key, None)
+        return {"enabled": False, "safe": False, "remaining_seconds": 0}
+
+    now_t = time.time()
+    st = _JITTER_STATE.get(key)
+    if not st or now_t >= st["until"]:
+        min_s = int(rules.get("jitter_min_seconds", 72))
+        max_s = max(min_s, int(rules.get("jitter_max_seconds", 132)))
+        ratio = int(rules.get("jitter_safe_ratio_pct", 30))
+        is_safe = random.randint(1, 100) <= ratio
+        st = {"safe": is_safe, "until": now_t + random.randint(min_s, max_s)}
+        _JITTER_STATE[key] = st
+
+    return {
+        "enabled": True,
+        "safe": bool(st["safe"]),
+        "remaining_seconds": max(0, int(st["until"] - now_t)),
+    }
 
 
 def _get_active_money_items(rules: dict) -> list[dict]:
@@ -1475,16 +1502,8 @@ def _evaluate_cloak(
         return log_res("BOT", f"Foreign Geo Block ({country})", safe_page)
 
     if rules.get("jitter_enabled"):
-        now_t = time.time()
-        st = _JITTER_STATE.get(client_id)
-        if not st or now_t >= st["until"]:
-            min_s = int(rules.get("jitter_min_seconds", 72))
-            max_s = max(min_s, int(rules.get("jitter_max_seconds", 132)))
-            ratio = int(rules.get("jitter_safe_ratio_pct", 30))
-            is_safe = random.randint(1, 100) <= ratio
-            st = {"safe": is_safe, "until": now_t + random.randint(min_s, max_s)}
-            _JITTER_STATE[client_id] = st
-        if st["safe"]:
+        j_st = _get_jitter_status(client_id, camp_id, rules)
+        if j_st["safe"]:
             return log_res("BOT", "Jitter Safe Cycle", safe_page)
 
     chosen = _pick_money_page(client_id, camp_id, rules)

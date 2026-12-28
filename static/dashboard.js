@@ -4,6 +4,7 @@ const state = {
   adminBackup: null,
   activeCampaign: "default",
   rotationStatus: null,
+  jitterStatus: null,
   countdownTimer: null,
   charts: {},
   timer: null,
@@ -87,6 +88,7 @@ const el = {
   inpCountries: document.getElementById("inpCountries"),
   btnSaveCountries: document.getElementById("btnSaveCountries"),
   btnToggleJitter: document.getElementById("btnToggleJitter"),
+  jitterCountdownBadge: document.getElementById("jitterCountdownBadge"),
   inpJitterMin: document.getElementById("inpJitterMin"),
   inpJitterMax: document.getElementById("inpJitterMax"),
   inpJitterRatio: document.getElementById("inpJitterRatio"),
@@ -314,12 +316,30 @@ function renderLiveStrip() {
   }).join("");
 }
 
+function renderJitterBadge() {
+  if (!el.jitterCountdownBadge) return;
+  const js = state.jitterStatus;
+  if (!js || !js.enabled) {
+    el.jitterCountdownBadge.hidden = true;
+    return;
+  }
+  el.jitterCountdownBadge.hidden = false;
+  const sec = Math.max(0, js.remaining_seconds || 0);
+  if (js.safe) {
+    el.jitterCountdownBadge.textContent = `SAFE CYCLE ${formatCountdown(sec)}`;
+    el.jitterCountdownBadge.className = "badge badge-shield mono";
+  } else {
+    el.jitterCountdownBadge.textContent = `MONEY CYCLE ${formatCountdown(sec)}`;
+    el.jitterCountdownBadge.className = "badge badge-human mono";
+  }
+}
+
 function startCountdownTick() {
   if (state.countdownTimer) clearInterval(state.countdownTimer);
   state.countdownTimer = setInterval(() => {
+    let needReload = false;
     const rs = state.rotationStatus;
     if (rs && rs.has_timers && rs.per_url_remaining) {
-      let needReload = false;
       for (const u of Object.keys(rs.per_url_remaining)) {
         if (rs.per_url_remaining[u] > 0) {
           rs.per_url_remaining[u] -= 1;
@@ -328,8 +348,18 @@ function startCountdownTick() {
       }
       renderLiveStrip();
       if (el.rotatorModal && !el.rotatorModal.hidden) updateCountdownBadges();
-      if (needReload) loadRulesUI().catch(() => {});
     }
+    const js = state.jitterStatus;
+    if (js && js.enabled) {
+      if (js.remaining_seconds > 0) {
+        js.remaining_seconds -= 1;
+        if (js.remaining_seconds === 0) needReload = true;
+      } else {
+        needReload = true;
+      }
+      renderJitterBadge();
+    }
+    if (needReload) loadRulesUI().catch(() => {});
   }, 1000);
 }
 
@@ -386,10 +416,12 @@ async function loadRulesUI() {
   if (el.inpJitterRatio) el.inpJitterRatio.value = r.jitter_safe_ratio_pct ?? 30;
   el.rulesSummaryText.textContent = `${r.counts.subnets} subnets • ${r.counts.isps} ISPs • ${r.counts.referrers} refs`;
   state.rotationStatus = r.rotation_status || null;
+  state.jitterStatus = r.jitter_status || null;
   if (el.safePageInput) el.safePageInput.value = r.safe_page || "index.html";
   if (el.inpBatchSize) el.inpBatchSize.value = r.live_batch_size ?? 1;
   renderMoneyPageRows(r.money_page_rules || []);
   renderLiveStrip();
+  renderJitterBadge();
   startCountdownTick();
   el.whitelistIpsInput.value = (r.whitelist_ips || []).join("\n");
 }
