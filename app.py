@@ -1,5 +1,6 @@
 import csv
 import json
+import math
 import os
 import random
 import re
@@ -1363,7 +1364,11 @@ def _get_rotation_status(client_id: int, camp_id: str, rules: dict) -> dict:
     per_url_remaining = {}
     for u, started_at in live.items():
         d_min = dur_map.get(u, 0)
-        per_url_remaining[u] = max(0, int((d_min * 60) - (effective_now - started_at))) if d_min > 0 else 0
+        if d_min > 0:
+            secs_left = (d_min * 60) - (effective_now - started_at)
+            per_url_remaining[u] = max(1, math.ceil(secs_left))
+        else:
+            per_url_remaining[u] = 0
 
     live_list = list(live.keys())
     return {

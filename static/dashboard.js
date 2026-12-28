@@ -344,8 +344,8 @@ function renderLiveStrip() {
     if (jitterPaused) {
       badge = `<span class="badge badge-shield">PAUSED (JITTER)</span>`;
     } else {
-      badge = rs.has_timers && sec !== null && sec > 0
-        ? `<span class="badge badge-human mono">${formatCountdown(sec)}</span>`
+      badge = rs.has_timers && sec !== null
+        ? (sec > 0 ? `<span class="badge badge-human mono">${formatCountdown(sec)}</span>` : `<span class="badge badge-shield">ROTATING...</span>`)
         : `<span class="badge badge-human">LIVE</span>`;
     }
     return `<div class="live-chip" style="${jitterPaused ? "opacity:0.65;border-color:rgba(245,158,11,0.45);" : ""}">${badge}<span class="mono">${esc(u)}</span></div>`;
@@ -381,7 +381,9 @@ function startCountdownTick() {
       for (const u of Object.keys(rs.per_url_remaining)) {
         if (rs.per_url_remaining[u] > 0) {
           rs.per_url_remaining[u] -= 1;
-          if (rs.per_url_remaining[u] === 0) needReload = true;
+          if (rs.per_url_remaining[u] <= 0) needReload = true;
+        } else {
+          needReload = true;
         }
       }
       if (el.rotatorModal && !el.rotatorModal.hidden) updateCountdownBadges();
