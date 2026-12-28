@@ -988,6 +988,7 @@ def get_rules(camp_id: str = Query("default"), user: dict = Depends(get_current_
     u_row = conn.execute("SELECT allowed_countries FROM users WHERE id = ?", (user["id"],)).fetchone()
     conn.close()
     allowed = (u_row["allowed_countries"] if u_row else "") or ""
+    rot_status = _get_rotation_status(user["id"], camp_id, rules)
     return {
         "camp_id": camp_id,
         "master_mode": rules.get("master_mode", "normal"),
@@ -1005,6 +1006,7 @@ def get_rules(camp_id: str = Query("default"), user: dict = Depends(get_current_
             {"url": u, "enabled": True, "duration_minutes": 0}
             for u in (rules.get("money_pages") or [])
         ],
+        "rotation_status": rot_status,
         "whitelist_ips": rules.get("whitelist_ips", []),
         "counts": {
             "subnets": len(rules.get("blocked_subnets", [])),
@@ -1080,12 +1082,12 @@ def update_rules(payload: RulesUpdatePayload, user: dict = Depends(get_current_u
             })
         rules["money_page_rules"] = cleaned_rules
         rules["money_pages"] = [r["url"] for r in cleaned_rules if r["enabled"]]
-        _MONEY_ROTATION_STATE.pop(f"{user['id']}:{payload.camp_id}", None)
+        _sync_rotation_after_edit(user["id"], payload.camp_id, rules)
     elif payload.money_pages is not None:
         urls = [u.strip() for u in payload.money_pages if u.strip()]
         rules["money_pages"] = urls
         rules["money_page_rules"] = [{"url": u, "enabled": True, "duration_minutes": 0} for u in urls]
-        _MONEY_ROTATION_STATE.pop(f"{user['id']}:{payload.camp_id}", None)
+        _sync_rotation_after_edit(user["id"], payload.camp_id, rules)
     if payload.whitelist_ips is not None:
         rules["whitelist_ips"] = [ip.strip() for ip in payload.whitelist_ips if ip.strip()]
     save_campaign_rules(user["id"], payload.camp_id, rules)
@@ -1183,33 +1185,69 @@ _JITTER_STATE: dict[int, dict] = {}
 _MONEY_ROTATION_STATE: dict[str, dict] = {}
 
 
-def _pick_money_page(client_id: int, camp_id: str, rules: dict) -> str | None:
+def _get_active_money_items(rules: dict) -> list[dict]:
     page_rules = rules.get("money_page_rules")
     if page_rules is not None:
-        active = [r for r in page_rules if r.get("enabled", True) and str(r.get("url", "")).strip()]
-    else:
-        active = [{"url": u, "enabled": True, "duration_minutes": 0} for u in (rules.get("money_pages") or []) if str(u).strip()]
+        return [r for r in page_rules if r.get("enabled", True) and str(r.get("url", "")).strip()]
+    return [{"url": u, "enabled": True, "duration_minutes": 0} for u in (rules.get("money_pages") or []) if str(u).strip()]
 
+
+def _sync_rotation_after_edit(client_id: int, camp_id: str, rules: dict) -> None:
+    key = f"{client_id}:{camp_id}"
+    st = _MONEY_ROTATION_STATE.get(key)
+    active = _get_active_money_items(rules)
+    if not active or not any(int(r.get("duration_minutes") or 0) > 0 for r in active):
+        _MONEY_ROTATION_STATE.pop(key, None)
+        return
+    if st and st.get("url"):
+        for idx, item in enumerate(active):
+            if item["url"] == st["url"]:
+                st["idx"] = idx
+                return
+    _MONEY_ROTATION_STATE[key] = {"idx": 0, "url": active[0]["url"], "started_at": time.time()}
+
+
+def _get_rotation_status(client_id: int, camp_id: str, rules: dict) -> dict:
+    active = _get_active_money_items(rules)
     if not active:
-        return None
-
+        return {"has_timers": False, "active_url": "", "remaining_seconds": 0}
     has_timers = any(int(r.get("duration_minutes") or 0) > 0 for r in active)
     if not has_timers:
-        return random.choice(active)["url"]
+        return {"has_timers": False, "active_url": "", "remaining_seconds": 0}
 
     key = f"{client_id}:{camp_id}"
     now_t = time.time()
     st = _MONEY_ROTATION_STATE.get(key)
-    if not st or st["idx"] >= len(active):
-        st = {"idx": 0, "started_at": now_t}
+    if not st or st.get("idx", 0) >= len(active):
+        st = {"idx": 0, "url": active[0]["url"], "started_at": now_t}
         _MONEY_ROTATION_STATE[key] = st
     else:
+        # Advance if timer elapsed
         cur_dur = int(active[st["idx"]].get("duration_minutes") or 0)
         if cur_dur > 0 and (now_t - st["started_at"]) >= (cur_dur * 60):
             st["idx"] = (st["idx"] + 1) % len(active)
+            st["url"] = active[st["idx"]]["url"]
             st["started_at"] = now_t
 
-    return active[st["idx"]]["url"]
+    cur_item = active[st["idx"]]
+    cur_dur = int(cur_item.get("duration_minutes") or 0)
+    remaining = max(0, int((cur_dur * 60) - (now_t - st["started_at"]))) if cur_dur > 0 else 0
+    return {
+        "has_timers": True,
+        "active_url": cur_item["url"],
+        "remaining_seconds": remaining,
+    }
+
+
+def _pick_money_page(client_id: int, camp_id: str, rules: dict) -> str | None:
+    active = _get_active_money_items(rules)
+    if not active:
+        return None
+    has_timers = any(int(r.get("duration_minutes") or 0) > 0 for r in active)
+    if not has_timers:
+        return random.choice(active)["url"]
+    status = _get_rotation_status(client_id, camp_id, rules)
+    return status["active_url"] or active[0]["url"]
 
 
 def _get_master_defense() -> dict:

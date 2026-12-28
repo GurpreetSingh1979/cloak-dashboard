@@ -3,6 +3,8 @@ const state = {
   user: JSON.parse(localStorage.getItem("cloak_dash_user") || "null"),
   adminBackup: null,
   activeCampaign: "default",
+  rotationStatus: null,
+  countdownTimer: null,
   charts: {},
   timer: null,
 };
@@ -249,6 +251,55 @@ async function loadCampaignsUI() {
   updateCampaignLinkUI();
 }
 
+function formatCountdown(sec) {
+  const s = Math.max(0, Math.floor(sec));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const rem = s % 60;
+  if (h > 0) return `${h}h ${String(m).padStart(2, "0")}m ${String(rem).padStart(2, "0")}s`;
+  return `${String(m).padStart(2, "0")}m ${String(rem).padStart(2, "0")}s`;
+}
+
+function updateCountdownBadges() {
+  if (!el.moneyPagesList) return;
+  const rs = state.rotationStatus;
+  el.moneyPagesList.querySelectorAll(".mp-row").forEach((row) => {
+    const cd = row.querySelector(".mp-countdown");
+    if (!cd) return;
+    const url = row.querySelector(".mp-url")?.value.trim() || "";
+    const enabled = row.querySelector(".mp-toggle")?.dataset.enabled !== "false";
+    const dur = parseInt(row.querySelector(".mp-dur")?.value || "0", 10) || 0;
+    if (!enabled) {
+      cd.textContent = "Paused";
+      cd.className = "mp-countdown badge badge-bot";
+    } else if (!rs || !rs.has_timers || dur === 0) {
+      cd.textContent = "No Timer";
+      cd.className = "mp-countdown muted-text";
+    } else if (rs.active_url && url === rs.active_url) {
+      cd.textContent = `LIVE ${formatCountdown(rs.remaining_seconds)}`;
+      cd.className = "mp-countdown badge badge-human mono";
+    } else {
+      cd.textContent = "Queued";
+      cd.className = "mp-countdown badge badge-shield";
+    }
+  });
+}
+
+function startCountdownTick() {
+  if (state.countdownTimer) clearInterval(state.countdownTimer);
+  state.countdownTimer = setInterval(() => {
+    if (!el.rotatorModal || el.rotatorModal.hidden) return;
+    if (state.rotationStatus && state.rotationStatus.has_timers) {
+      if (state.rotationStatus.remaining_seconds > 0) {
+        state.rotationStatus.remaining_seconds -= 1;
+        updateCountdownBadges();
+      } else {
+        loadRulesUI().catch(() => {});
+      }
+    }
+  }, 1000);
+}
+
 function renderMoneyPageRows(rulesList) {
   if (!el.moneyPagesList) return;
   const items = rulesList && rulesList.length ? rulesList : [{ url: "", enabled: true, duration_minutes: 0 }];
@@ -259,10 +310,12 @@ function renderMoneyPageRows(rulesList) {
         <input type="text" inputmode="numeric" pattern="[0-9]*" class="mp-dur" value="${Number(item.duration_minutes || 0)}" placeholder="0" />
         <span class="mp-dur-unit">min</span>
       </div>
+      <span class="mp-countdown muted-text" style="width:104px;text-align:center;">—</span>
       <button type="button" class="btn btn-sm mp-toggle ${item.enabled !== false ? "btn-success" : "btn-danger"}" data-enabled="${item.enabled !== false}">${item.enabled !== false ? "Active" : "Paused"}</button>
       <button type="button" class="btn btn-secondary btn-sm mp-del" title="Remove">&times;</button>
     </div>
   `).join("");
+  updateCountdownBadges();
 }
 
 async function loadRulesUI() {
@@ -299,8 +352,10 @@ async function loadRulesUI() {
   if (el.inpJitterMax) el.inpJitterMax.value = r.jitter_max_seconds ?? 132;
   if (el.inpJitterRatio) el.inpJitterRatio.value = r.jitter_safe_ratio_pct ?? 30;
   el.rulesSummaryText.textContent = `${r.counts.subnets} subnets • ${r.counts.isps} ISPs • ${r.counts.referrers} refs`;
+  state.rotationStatus = r.rotation_status || null;
   if (el.safePageInput) el.safePageInput.value = r.safe_page || "index.html";
   renderMoneyPageRows(r.money_page_rules || []);
+  startCountdownTick();
   el.whitelistIpsInput.value = (r.whitelist_ips || []).join("\n");
 }
 
@@ -1071,6 +1126,7 @@ if (el.btnAddMoneyPage) {
         <input type="text" inputmode="numeric" pattern="[0-9]*" class="mp-dur" value="0" placeholder="0" />
         <span class="mp-dur-unit">min</span>
       </div>
+      <span class="mp-countdown muted-text" style="width:104px;text-align:center;">No Timer</span>
       <button type="button" class="btn btn-sm mp-toggle btn-success" data-enabled="true">Active</button>
       <button type="button" class="btn btn-secondary btn-sm mp-del" title="Remove">&times;</button>
     `;
@@ -1120,6 +1176,11 @@ el.rotatorForm.addEventListener("submit", async (e) => {
   });
   el.rotatorModal.hidden = true;
   await loadRulesUI();
+});
+
+el.btnOpenRotatorModal.addEventListener("click", async () => {
+  await loadRulesUI();
+  el.rotatorModal.hidden = false;
 });
 
 if (state.token) {
