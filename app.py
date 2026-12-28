@@ -760,6 +760,7 @@ def default_rules() -> dict:
         "jitter_max_seconds": 132,
         "jitter_safe_ratio_pct": 30,
         "money_pages": [],
+        "money_page_rules": [],
         "blocked_subnets": [],
         "blocked_isps": [],
         "blocked_referrers": [],
@@ -1000,6 +1001,10 @@ def get_rules(camp_id: str = Query("default"), user: dict = Depends(get_current_
         "jitter_max_seconds": int(rules.get("jitter_max_seconds", 132)),
         "jitter_safe_ratio_pct": int(rules.get("jitter_safe_ratio_pct", 30)),
         "money_pages": rules.get("money_pages", []),
+        "money_page_rules": rules.get("money_page_rules") or [
+            {"url": u, "enabled": True, "duration_minutes": 0}
+            for u in (rules.get("money_pages") or [])
+        ],
         "whitelist_ips": rules.get("whitelist_ips", []),
         "counts": {
             "subnets": len(rules.get("blocked_subnets", [])),
@@ -1023,6 +1028,7 @@ class RulesUpdatePayload(BaseModel):
     jitter_max_seconds: Optional[int] = None
     jitter_safe_ratio_pct: Optional[int] = None
     money_pages: Optional[list[str]] = None
+    money_page_rules: Optional[list[dict]] = None
     whitelist_ips: Optional[list[str]] = None
 
 
@@ -1061,8 +1067,25 @@ def update_rules(payload: RulesUpdatePayload, user: dict = Depends(get_current_u
         rules["jitter_max_seconds"] = max(int(rules.get("jitter_min_seconds", 72)), min(900, int(payload.jitter_max_seconds)))
     if payload.jitter_safe_ratio_pct is not None:
         rules["jitter_safe_ratio_pct"] = max(0, min(100, int(payload.jitter_safe_ratio_pct)))
-    if payload.money_pages is not None:
-        rules["money_pages"] = [u.strip() for u in payload.money_pages if u.strip()]
+    if payload.money_page_rules is not None:
+        cleaned_rules = []
+        for item in payload.money_page_rules:
+            url = str(item.get("url") or "").strip()
+            if not url:
+                continue
+            cleaned_rules.append({
+                "url": url,
+                "enabled": bool(item.get("enabled", True)),
+                "duration_minutes": max(0, int(item.get("duration_minutes") or 0)),
+            })
+        rules["money_page_rules"] = cleaned_rules
+        rules["money_pages"] = [r["url"] for r in cleaned_rules if r["enabled"]]
+        _MONEY_ROTATION_STATE.pop(f"{user['id']}:{payload.camp_id}", None)
+    elif payload.money_pages is not None:
+        urls = [u.strip() for u in payload.money_pages if u.strip()]
+        rules["money_pages"] = urls
+        rules["money_page_rules"] = [{"url": u, "enabled": True, "duration_minutes": 0} for u in urls]
+        _MONEY_ROTATION_STATE.pop(f"{user['id']}:{payload.camp_id}", None)
     if payload.whitelist_ips is not None:
         rules["whitelist_ips"] = [ip.strip() for ip in payload.whitelist_ips if ip.strip()]
     save_campaign_rules(user["id"], payload.camp_id, rules)
@@ -1157,6 +1180,36 @@ def sync_remote_log(payload: RemoteSyncPayload, user: dict = Depends(get_current
 # ---------- Live Cloaker Campaign Endpoint (/c/{client_id}) ----------
 _MASTER_DEFENSE_CACHE: dict | None = None
 _JITTER_STATE: dict[int, dict] = {}
+_MONEY_ROTATION_STATE: dict[str, dict] = {}
+
+
+def _pick_money_page(client_id: int, camp_id: str, rules: dict) -> str | None:
+    page_rules = rules.get("money_page_rules")
+    if page_rules is not None:
+        active = [r for r in page_rules if r.get("enabled", True) and str(r.get("url", "")).strip()]
+    else:
+        active = [{"url": u, "enabled": True, "duration_minutes": 0} for u in (rules.get("money_pages") or []) if str(u).strip()]
+
+    if not active:
+        return None
+
+    has_timers = any(int(r.get("duration_minutes") or 0) > 0 for r in active)
+    if not has_timers:
+        return random.choice(active)["url"]
+
+    key = f"{client_id}:{camp_id}"
+    now_t = time.time()
+    st = _MONEY_ROTATION_STATE.get(key)
+    if not st or st["idx"] >= len(active):
+        st = {"idx": 0, "started_at": now_t}
+        _MONEY_ROTATION_STATE[key] = st
+    else:
+        cur_dur = int(active[st["idx"]].get("duration_minutes") or 0)
+        if cur_dur > 0 and (now_t - st["started_at"]) >= (cur_dur * 60):
+            st["idx"] = (st["idx"] + 1) % len(active)
+            st["started_at"] = now_t
+
+    return active[st["idx"]]["url"]
 
 
 def _get_master_defense() -> dict:
@@ -1249,8 +1302,10 @@ def _evaluate_cloak(
         ])
         return decision, reason, target_url
 
-    if visitor_ip in whitelist and money_pages:
-        return log_res("HUMAN", "Whitelisted IP", random.choice(money_pages))
+    if visitor_ip in whitelist:
+        wl_target = _pick_money_page(client_id, camp_id, rules)
+        if wl_target:
+            return log_res("HUMAN", "Whitelisted IP", wl_target)
 
     if rules.get("master_mode") == "shield":
         return log_res("BOT", "Master Shield Mode", safe_page)
@@ -1320,9 +1375,9 @@ def _evaluate_cloak(
         if st["safe"]:
             return log_res("BOT", "Jitter Safe Cycle", safe_page)
 
-    if not money_pages:
-        return log_res("BOT", "No Money Page Configured", safe_page)
-    chosen = random.choice(money_pages)
+    chosen = _pick_money_page(client_id, camp_id, rules)
+    if not chosen:
+        return log_res("BOT", "All Money Pages Paused or Empty", safe_page)
     return log_res("HUMAN", f"Delivered [{camp_id}] -> {chosen}", chosen)
 
 

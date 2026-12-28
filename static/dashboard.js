@@ -127,7 +127,8 @@ const el = {
   btnCloseRotator: document.getElementById("btnCloseRotator"),
   rotatorForm: document.getElementById("rotatorForm"),
   safePageInput: document.getElementById("safePageInput"),
-  moneyPagesInput: document.getElementById("moneyPagesInput"),
+  moneyPagesList: document.getElementById("moneyPagesList"),
+  btnAddMoneyPage: document.getElementById("btnAddMoneyPage"),
   whitelistIpsInput: document.getElementById("whitelistIpsInput"),
 };
 
@@ -248,6 +249,19 @@ async function loadCampaignsUI() {
   updateCampaignLinkUI();
 }
 
+function renderMoneyPageRows(rulesList) {
+  if (!el.moneyPagesList) return;
+  const items = rulesList && rulesList.length ? rulesList : [{ url: "", enabled: true, duration_minutes: 0 }];
+  el.moneyPagesList.innerHTML = items.map((item) => `
+    <div class="inline-input mp-row" style="align-items:center;gap:6px;">
+      <input type="url" class="mp-url" placeholder="https://your-worker.workers.dev/offer" value="${esc(item.url || "")}" style="flex:1;min-width:180px;" />
+      <input type="number" class="mp-dur" min="0" max="10080" value="${Number(item.duration_minutes || 0)}" title="Timer in minutes (0 = no timer)" style="width:82px;" placeholder="Mins" />
+      <button type="button" class="btn btn-sm mp-toggle ${item.enabled !== false ? "btn-success" : "btn-danger"}" data-enabled="${item.enabled !== false}">${item.enabled !== false ? "Active" : "Paused"}</button>
+      <button type="button" class="btn btn-secondary btn-sm mp-del" title="Remove">&times;</button>
+    </div>
+  `).join("");
+}
+
 async function loadRulesUI() {
   const res = await apiFetch(`/api/rules?camp_id=${encodeURIComponent(state.activeCampaign)}`);
   const r = await res.json();
@@ -283,7 +297,7 @@ async function loadRulesUI() {
   if (el.inpJitterRatio) el.inpJitterRatio.value = r.jitter_safe_ratio_pct ?? 30;
   el.rulesSummaryText.textContent = `${r.counts.subnets} subnets • ${r.counts.isps} ISPs • ${r.counts.referrers} refs`;
   if (el.safePageInput) el.safePageInput.value = r.safe_page || "index.html";
-  el.moneyPagesInput.value = (r.money_pages || []).join("\n");
+  renderMoneyPageRows(r.money_page_rules || []);
   el.whitelistIpsInput.value = (r.whitelist_ips || []).join("\n");
 }
 
@@ -1043,15 +1057,58 @@ el.remoteForm.addEventListener("submit", async (e) => {
 
 el.btnOpenRotatorModal.addEventListener("click", () => { el.rotatorModal.hidden = false; });
 el.btnCloseRotator.addEventListener("click", () => { el.rotatorModal.hidden = true; });
+if (el.btnAddMoneyPage) {
+  el.btnAddMoneyPage.addEventListener("click", () => {
+    const row = document.createElement("div");
+    row.className = "inline-input mp-row";
+    row.style.cssText = "align-items:center;gap:6px;";
+    row.innerHTML = `
+      <input type="url" class="mp-url" placeholder="https://your-worker.workers.dev/offer" style="flex:1;min-width:180px;" />
+      <input type="number" class="mp-dur" min="0" max="10080" value="0" title="Timer in minutes (0 = no timer)" style="width:82px;" placeholder="Mins" />
+      <button type="button" class="btn btn-sm mp-toggle btn-success" data-enabled="true">Active</button>
+      <button type="button" class="btn btn-secondary btn-sm mp-del" title="Remove">&times;</button>
+    `;
+    el.moneyPagesList.appendChild(row);
+  });
+}
+
+if (el.moneyPagesList) {
+  el.moneyPagesList.addEventListener("click", (e) => {
+    const tog = e.target.closest(".mp-toggle");
+    if (tog) {
+      const next = tog.dataset.enabled !== "true";
+      tog.dataset.enabled = String(next);
+      tog.textContent = next ? "Active" : "Paused";
+      tog.className = `btn btn-sm mp-toggle ${next ? "btn-success" : "btn-danger"}`;
+      return;
+    }
+    const del = e.target.closest(".mp-del");
+    if (del) {
+      const rows = el.moneyPagesList.querySelectorAll(".mp-row");
+      if (rows.length > 1) del.closest(".mp-row").remove();
+    }
+  });
+}
+
 el.rotatorForm.addEventListener("submit", async (e) => {
   e.preventDefault();
+  const mpRules = [];
+  if (el.moneyPagesList) {
+    el.moneyPagesList.querySelectorAll(".mp-row").forEach((row) => {
+      const url = row.querySelector(".mp-url")?.value.trim();
+      if (!url) return;
+      const enabled = row.querySelector(".mp-toggle")?.dataset.enabled !== "false";
+      const dur = parseInt(row.querySelector(".mp-dur")?.value || "0", 10) || 0;
+      mpRules.push({ url, enabled, duration_minutes: Math.max(0, dur) });
+    });
+  }
   await apiFetch("/api/rules", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       camp_id: state.activeCampaign,
       safe_page: el.safePageInput ? el.safePageInput.value.trim() : "index.html",
-      money_pages: el.moneyPagesInput.value.split("\n"),
+      money_page_rules: mpRules,
       whitelist_ips: el.whitelistIpsInput.value.split("\n"),
     }),
   });
