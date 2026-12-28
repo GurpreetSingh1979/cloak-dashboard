@@ -1169,6 +1169,32 @@ if (el.btnAddMoneyPage) {
   });
 }
 
+async function saveRotatorRules(closeModal = false) {
+  const mpRules = [];
+  if (el.moneyPagesList) {
+    el.moneyPagesList.querySelectorAll(".mp-row").forEach((row) => {
+      const url = row.querySelector(".mp-url")?.value.trim();
+      if (!url) return;
+      const enabled = row.querySelector(".mp-toggle")?.dataset.enabled !== "false";
+      const dur = parseInt(row.querySelector(".mp-dur")?.value || "0", 10) || 0;
+      mpRules.push({ url, enabled, duration_minutes: Math.max(0, dur) });
+    });
+  }
+  await apiFetch("/api/rules", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      camp_id: state.activeCampaign,
+      safe_page: el.safePageInput ? el.safePageInput.value.trim() : "index.html",
+      live_batch_size: el.inpBatchSize ? (parseInt(el.inpBatchSize.value, 10) || 1) : 1,
+      money_page_rules: mpRules,
+      whitelist_ips: el.whitelistIpsInput.value.split("\n"),
+    }),
+  });
+  if (closeModal) el.rotatorModal.hidden = true;
+  await loadRulesUI();
+}
+
 if (el.moneyPagesList) {
   el.moneyPagesList.addEventListener("click", async (e) => {
     const goBtn = e.target.closest(".mp-go-live");
@@ -1193,41 +1219,27 @@ if (el.moneyPagesList) {
       tog.dataset.enabled = String(next);
       tog.textContent = next ? "Active" : "Paused";
       tog.className = `btn btn-sm mp-toggle ${next ? "btn-success" : "btn-danger"}`;
+      await saveRotatorRules(false);
       return;
     }
     const del = e.target.closest(".mp-del");
     if (del) {
+      const row = del.closest(".mp-row");
       const rows = el.moneyPagesList.querySelectorAll(".mp-row");
-      if (rows.length > 1) del.closest(".mp-row").remove();
+      if (rows.length > 1) {
+        row.remove();
+      } else {
+        row.querySelector(".mp-url").value = "";
+        row.querySelector(".mp-dur").value = "0";
+      }
+      await saveRotatorRules(false);
     }
   });
 }
 
 el.rotatorForm.addEventListener("submit", async (e) => {
   e.preventDefault();
-  const mpRules = [];
-  if (el.moneyPagesList) {
-    el.moneyPagesList.querySelectorAll(".mp-row").forEach((row) => {
-      const url = row.querySelector(".mp-url")?.value.trim();
-      if (!url) return;
-      const enabled = row.querySelector(".mp-toggle")?.dataset.enabled !== "false";
-      const dur = parseInt(row.querySelector(".mp-dur")?.value || "0", 10) || 0;
-      mpRules.push({ url, enabled, duration_minutes: Math.max(0, dur) });
-    });
-  }
-  await apiFetch("/api/rules", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      camp_id: state.activeCampaign,
-      safe_page: el.safePageInput ? el.safePageInput.value.trim() : "index.html",
-      live_batch_size: el.inpBatchSize ? (parseInt(el.inpBatchSize.value, 10) || 1) : 1,
-      money_page_rules: mpRules,
-      whitelist_ips: el.whitelistIpsInput.value.split("\n"),
-    }),
-  });
-  el.rotatorModal.hidden = true;
-  await loadRulesUI();
+  await saveRotatorRules(true);
 });
 
 el.btnOpenRotatorModal.addEventListener("click", async () => {
