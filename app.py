@@ -1314,13 +1314,28 @@ def _get_rotation_status(client_id: int, camp_id: str, rules: dict) -> dict:
 
     live: dict[str, float] = {u: ts for u, ts in st["live"].items() if u in dur_map}
 
-    # Auto-pause & disable any live URL whose timer has completed
+    # Check if Jitter Mode is currently in a Safe Cycle (pauses Money Page timers)
+    j_st = _get_jitter_status(client_id, camp_id, rules) if rules.get("jitter_enabled") else {"safe": False}
+    is_jitter_paused = bool(j_st.get("safe"))
+
+    if is_jitter_paused:
+        if "paused_at" not in st:
+            st["paused_at"] = now_t
+        effective_now = st["paused_at"]
+    else:
+        if "paused_at" in st:
+            paused_delta = max(0.0, now_t - st.pop("paused_at"))
+            live = {u: ts + paused_delta for u, ts in live.items()}
+        effective_now = now_t
+
+    # Auto-pause & disable any live URL whose timer has completed (skipped while Jitter Safe Cycle is active)
     expired_urls = set()
-    for u, started_at in list(live.items()):
-        d_min = dur_map.get(u, 0)
-        if d_min > 0 and (now_t - started_at) >= (d_min * 60):
-            expired_urls.add(u)
-            live.pop(u, None)
+    if not is_jitter_paused:
+        for u, started_at in list(live.items()):
+            d_min = dur_map.get(u, 0)
+            if d_min > 0 and (effective_now - started_at) >= (d_min * 60):
+                expired_urls.add(u)
+                live.pop(u, None)
 
     if expired_urls:
         page_rules = rules.get("money_page_rules") or []
@@ -1341,14 +1356,14 @@ def _get_rotation_status(client_id: int, camp_id: str, rules: dict) -> dict:
                 break
             u = item["url"]
             if u not in live:
-                live[u] = now_t
+                live[u] = effective_now
 
     st["live"] = live
 
     per_url_remaining = {}
     for u, started_at in live.items():
         d_min = dur_map.get(u, 0)
-        per_url_remaining[u] = max(0, int((d_min * 60) - (now_t - started_at))) if d_min > 0 else 0
+        per_url_remaining[u] = max(0, int((d_min * 60) - (effective_now - started_at))) if d_min > 0 else 0
 
     live_list = list(live.keys())
     return {
