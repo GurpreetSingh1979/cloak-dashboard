@@ -332,7 +332,7 @@ function renderLiveStrip() {
   if (jitterPaused) {
     el.liveStripCount.innerHTML = `<span class="badge badge-shield">PAUSED BY JITTER (SAFE CYCLE ${formatCountdown(js.remaining_seconds || 0)})</span>`;
   } else if (js && js.enabled) {
-    el.liveStripCount.textContent = `${urls.length} live (Jitter: Money Cycle)`;
+    el.liveStripCount.innerHTML = `<span class="badge badge-human">JITTER ACTIVE: MONEY CYCLE (${formatCountdown(js.remaining_seconds || 0)})</span> &bull; ${urls.length} live`;
   } else {
     el.liveStripCount.textContent = `${urls.length} live`;
   }

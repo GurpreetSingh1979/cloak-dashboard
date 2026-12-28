@@ -1069,9 +1069,15 @@ def update_rules(payload: RulesUpdatePayload, user: dict = Depends(get_current_u
     if payload.live_batch_size is not None:
         rules["live_batch_size"] = max(1, min(100, int(payload.live_batch_size)))
     if payload.jitter_enabled is not None:
+        was_enabled = bool(rules.get("jitter_enabled", False))
         rules["jitter_enabled"] = payload.jitter_enabled
+        j_key = f"{user['id']}:{payload.camp_id}"
         if not payload.jitter_enabled:
-            _JITTER_STATE.pop(f"{user['id']}:{payload.camp_id}", None)
+            _JITTER_STATE.pop(j_key, None)
+        elif not was_enabled and int(rules.get("jitter_safe_ratio_pct", 30)) > 0:
+            min_s = int(rules.get("jitter_min_seconds", 72))
+            max_s = max(min_s, int(rules.get("jitter_max_seconds", 132)))
+            _JITTER_STATE[j_key] = {"safe": True, "until": time.time() + random.randint(min_s, max_s)}
     if payload.jitter_min_seconds is not None:
         rules["jitter_min_seconds"] = max(10, min(600, int(payload.jitter_min_seconds)))
     if payload.jitter_max_seconds is not None:
