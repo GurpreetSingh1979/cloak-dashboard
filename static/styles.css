@@ -140,6 +140,39 @@ body {
   width: 74px;
   padding: 5px 8px;
 }
+
+.mp-header-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--muted);
+  margin-top: 6px;
+  padding: 0 2px;
+}
+
+.mp-dur-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 92px;
+}
+
+.mp-dur-wrap .mp-dur {
+  width: 100%;
+  padding-right: 34px;
+}
+
+.mp-dur-unit {
+  position: absolute;
+  right: 8px;
+  font-size: 0.72rem;
+  color: var(--muted);
+  pointer-events: none;
+}
 .control-label, label { color: var(--muted); font-size: 0.78rem; font-weight: 600; }
 .inline-input { display: flex; gap: 6px; }
 
