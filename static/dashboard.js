@@ -282,11 +282,17 @@ function updateCountdownBadges() {
       cd.textContent = "No Timer";
       cd.className = "mp-countdown muted-text";
     } else if (rs.active_urls && rs.active_urls.includes(url)) {
-      const perSec = rs.per_url_remaining && rs.per_url_remaining[url] !== undefined
-        ? rs.per_url_remaining[url]
-        : rs.remaining_seconds;
-      cd.textContent = dur > 0 ? `LIVE ${formatCountdown(perSec)}` : "LIVE (Always)";
-      cd.className = "mp-countdown badge badge-human mono";
+      const js = state.jitterStatus;
+      if (js && js.enabled && js.safe) {
+        cd.textContent = "PAUSED (JITTER)";
+        cd.className = "mp-countdown badge badge-shield";
+      } else {
+        const perSec = rs.per_url_remaining && rs.per_url_remaining[url] !== undefined
+          ? rs.per_url_remaining[url]
+          : rs.remaining_seconds;
+        cd.textContent = dur > 0 ? `LIVE ${formatCountdown(perSec)}` : "LIVE (Always)";
+        cd.className = "mp-countdown badge badge-human mono";
+      }
     } else {
       cd.innerHTML = `Queued <button type="button" class="btn btn-primary btn-sm mp-go-live" style="padding:2px 6px;font-size:0.68rem;margin-left:4px;">Go Live</button>`;
       cd.className = "mp-countdown";
@@ -297,6 +303,7 @@ function updateCountdownBadges() {
 function renderLiveStrip() {
   if (!el.livePagesStrip) return;
   const rs = state.rotationStatus;
+  const js = state.jitterStatus;
   const urls = rs?.active_urls || [];
   if (!urls.length) {
     el.livePagesStrip.hidden = true;
@@ -304,15 +311,27 @@ function renderLiveStrip() {
     return;
   }
   el.livePagesStrip.hidden = false;
-  el.liveStripCount.textContent = `${urls.length} live`;
+  const jitterPaused = Boolean(js && js.enabled && js.safe);
+  if (jitterPaused) {
+    el.liveStripCount.innerHTML = `<span class="badge badge-shield">PAUSED BY JITTER (SAFE CYCLE ${formatCountdown(js.remaining_seconds || 0)})</span>`;
+  } else if (js && js.enabled) {
+    el.liveStripCount.textContent = `${urls.length} live (Jitter: Money Cycle)`;
+  } else {
+    el.liveStripCount.textContent = `${urls.length} live`;
+  }
   el.liveStripItems.innerHTML = urls.map((u) => {
     const sec = rs.per_url_remaining && rs.per_url_remaining[u] !== undefined
       ? rs.per_url_remaining[u]
       : null;
-    const badge = rs.has_timers && sec !== null && sec > 0
-      ? `<span class="badge badge-human mono">${formatCountdown(sec)}</span>`
-      : `<span class="badge badge-human">LIVE</span>`;
-    return `<div class="live-chip">${badge}<span class="mono">${esc(u)}</span></div>`;
+    let badge;
+    if (jitterPaused) {
+      badge = `<span class="badge badge-shield">PAUSED (JITTER)</span>`;
+    } else {
+      badge = rs.has_timers && sec !== null && sec > 0
+        ? `<span class="badge badge-human mono">${formatCountdown(sec)}</span>`
+        : `<span class="badge badge-human">LIVE</span>`;
+    }
+    return `<div class="live-chip" style="${jitterPaused ? "opacity:0.65;border-color:rgba(245,158,11,0.45);" : ""}">${badge}<span class="mono">${esc(u)}</span></div>`;
   }).join("");
 }
 
@@ -338,18 +357,18 @@ function startCountdownTick() {
   if (state.countdownTimer) clearInterval(state.countdownTimer);
   state.countdownTimer = setInterval(() => {
     let needReload = false;
+    const js = state.jitterStatus;
+    const jitterPaused = Boolean(js && js.enabled && js.safe);
     const rs = state.rotationStatus;
-    if (rs && rs.has_timers && rs.per_url_remaining) {
+    if (!jitterPaused && rs && rs.has_timers && rs.per_url_remaining) {
       for (const u of Object.keys(rs.per_url_remaining)) {
         if (rs.per_url_remaining[u] > 0) {
           rs.per_url_remaining[u] -= 1;
           if (rs.per_url_remaining[u] === 0) needReload = true;
         }
       }
-      renderLiveStrip();
       if (el.rotatorModal && !el.rotatorModal.hidden) updateCountdownBadges();
     }
-    const js = state.jitterStatus;
     if (js && js.enabled) {
       if (js.remaining_seconds > 0) {
         js.remaining_seconds -= 1;
@@ -359,6 +378,7 @@ function startCountdownTick() {
       }
       renderJitterBadge();
     }
+    renderLiveStrip();
     if (needReload) loadRulesUI().catch(() => {});
   }, 1000);
 }
