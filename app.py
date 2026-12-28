@@ -1094,6 +1094,24 @@ def update_rules(payload: RulesUpdatePayload, user: dict = Depends(get_current_u
     return {"ok": True, "last_updated": rules["last_updated"]}
 
 
+class ActivateMoneyPagePayload(BaseModel):
+    camp_id: str = "default"
+    url: str
+
+
+@app.post("/api/rules/activate-money-page")
+def activate_money_page_now(payload: ActivateMoneyPagePayload, user: dict = Depends(get_current_user)):
+    rules = get_campaign_rules(user["id"], payload.camp_id)
+    active = _get_active_money_items(rules)
+    target_url = payload.url.strip()
+    for idx, item in enumerate(active):
+        if item["url"] == target_url:
+            key = f"{user['id']}:{payload.camp_id}"
+            _MONEY_ROTATION_STATE[key] = {"idx": idx, "url": target_url, "started_at": time.time()}
+            return {"ok": True, "active_url": target_url}
+    raise HTTPException(status_code=400, detail="Save Rules first or ensure this URL is Active")
+
+
 class QuickBlockPayload(BaseModel):
     kind: str
     value: str

@@ -279,8 +279,8 @@ function updateCountdownBadges() {
       cd.textContent = `LIVE ${formatCountdown(rs.remaining_seconds)}`;
       cd.className = "mp-countdown badge badge-human mono";
     } else {
-      cd.textContent = "Queued";
-      cd.className = "mp-countdown badge badge-shield";
+      cd.innerHTML = `Queued <button type="button" class="btn btn-primary btn-sm mp-go-live" style="padding:2px 6px;font-size:0.68rem;margin-left:4px;">Go Live</button>`;
+      cd.className = "mp-countdown";
     }
   });
 }
@@ -1135,7 +1135,23 @@ if (el.btnAddMoneyPage) {
 }
 
 if (el.moneyPagesList) {
-  el.moneyPagesList.addEventListener("click", (e) => {
+  el.moneyPagesList.addEventListener("click", async (e) => {
+    const goBtn = e.target.closest(".mp-go-live");
+    if (goBtn) {
+      const url = goBtn.closest(".mp-row")?.querySelector(".mp-url")?.value.trim();
+      if (!url) return;
+      try {
+        await apiFetch("/api/rules/activate-money-page", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ camp_id: state.activeCampaign, url }),
+        });
+        await loadRulesUI();
+      } catch (err) {
+        alert(err.message || "Click Save Rules first to activate this URL.");
+      }
+      return;
+    }
     const tog = e.target.closest(".mp-toggle");
     if (tog) {
       const next = tog.dataset.enabled !== "true";
