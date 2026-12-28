@@ -255,7 +255,7 @@ function renderMoneyPageRows(rulesList) {
   el.moneyPagesList.innerHTML = items.map((item) => `
     <div class="inline-input mp-row" style="align-items:center;gap:6px;">
       <input type="url" class="mp-url" placeholder="https://your-worker.workers.dev/offer" value="${esc(item.url || "")}" style="flex:1;min-width:180px;" />
-      <input type="number" class="mp-dur" min="0" max="10080" value="${Number(item.duration_minutes || 0)}" title="Timer in minutes (0 = no timer)" style="width:82px;" placeholder="Mins" />
+      <input type="text" inputmode="numeric" pattern="[0-9]*" class="mp-dur" value="${Number(item.duration_minutes || 0)}" title="Timer in minutes (0 = no timer)" style="width:72px;" placeholder="Mins" />
       <button type="button" class="btn btn-sm mp-toggle ${item.enabled !== false ? "btn-success" : "btn-danger"}" data-enabled="${item.enabled !== false}">${item.enabled !== false ? "Active" : "Paused"}</button>
       <button type="button" class="btn btn-secondary btn-sm mp-del" title="Remove">&times;</button>
     </div>
@@ -1064,7 +1064,7 @@ if (el.btnAddMoneyPage) {
     row.style.cssText = "align-items:center;gap:6px;";
     row.innerHTML = `
       <input type="url" class="mp-url" placeholder="https://your-worker.workers.dev/offer" style="flex:1;min-width:180px;" />
-      <input type="number" class="mp-dur" min="0" max="10080" value="0" title="Timer in minutes (0 = no timer)" style="width:82px;" placeholder="Mins" />
+      <input type="text" inputmode="numeric" pattern="[0-9]*" class="mp-dur" value="0" title="Timer in minutes (0 = no timer)" style="width:72px;" placeholder="Mins" />
       <button type="button" class="btn btn-sm mp-toggle btn-success" data-enabled="true">Active</button>
       <button type="button" class="btn btn-secondary btn-sm mp-del" title="Remove">&times;</button>
     `;
