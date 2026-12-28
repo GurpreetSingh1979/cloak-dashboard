@@ -129,6 +129,7 @@ const el = {
   btnCloseRotator: document.getElementById("btnCloseRotator"),
   rotatorForm: document.getElementById("rotatorForm"),
   safePageInput: document.getElementById("safePageInput"),
+  inpBatchSize: document.getElementById("inpBatchSize"),
   moneyPagesList: document.getElementById("moneyPagesList"),
   btnAddMoneyPage: document.getElementById("btnAddMoneyPage"),
   whitelistIpsInput: document.getElementById("whitelistIpsInput"),
@@ -275,7 +276,7 @@ function updateCountdownBadges() {
     } else if (!rs || !rs.has_timers || dur === 0) {
       cd.textContent = "No Timer";
       cd.className = "mp-countdown muted-text";
-    } else if (rs.active_url && url === rs.active_url) {
+    } else if ((rs.active_urls && rs.active_urls.includes(url)) || (rs.active_url && url === rs.active_url)) {
       cd.textContent = `LIVE ${formatCountdown(rs.remaining_seconds)}`;
       cd.className = "mp-countdown badge badge-human mono";
     } else {
@@ -354,6 +355,7 @@ async function loadRulesUI() {
   el.rulesSummaryText.textContent = `${r.counts.subnets} subnets • ${r.counts.isps} ISPs • ${r.counts.referrers} refs`;
   state.rotationStatus = r.rotation_status || null;
   if (el.safePageInput) el.safePageInput.value = r.safe_page || "index.html";
+  if (el.inpBatchSize) el.inpBatchSize.value = r.live_batch_size ?? 1;
   renderMoneyPageRows(r.money_page_rules || []);
   startCountdownTick();
   el.whitelistIpsInput.value = (r.whitelist_ips || []).join("\n");
@@ -1186,6 +1188,7 @@ el.rotatorForm.addEventListener("submit", async (e) => {
     body: JSON.stringify({
       camp_id: state.activeCampaign,
       safe_page: el.safePageInput ? el.safePageInput.value.trim() : "index.html",
+      live_batch_size: el.inpBatchSize ? (parseInt(el.inpBatchSize.value, 10) || 1) : 1,
       money_page_rules: mpRules,
       whitelist_ips: el.whitelistIpsInput.value.split("\n"),
     }),

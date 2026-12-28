@@ -733,9 +733,13 @@
           <label for="safePageInput">Safe Page (File or URL for Bots / Reviewers)</label>
           <input id="safePageInput" type="text" placeholder="index.html or https://safe-site.com" />
 
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:6px;">
             <label style="margin:0;">Money Pages (Set Timer in mins or Pause any URL)</label>
-            <button id="btnAddMoneyPage" type="button" class="btn btn-secondary btn-sm">+ Add Money Page</button>
+            <div class="inline-input" style="align-items:center;">
+              <label for="inpBatchSize" style="margin:0;font-size:0.76rem;">Live Pages at Once:</label>
+              <input id="inpBatchSize" type="text" inputmode="numeric" pattern="[0-9]*" value="1" style="width:54px;padding:4px 8px;" title="How many Money Pages stay live simultaneously (e.g. 5)" />
+              <button id="btnAddMoneyPage" type="button" class="btn btn-secondary btn-sm">+ Add Money Page</button>
+            </div>
           </div>
           <div class="mp-header-row">
             <span style="flex:1;">Money Page URL</span>

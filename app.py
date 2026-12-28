@@ -755,6 +755,7 @@ def default_rules() -> dict:
         "device_filter": "ALL",
         "delivery_mode": "redirect",
         "safe_page": "index.html",
+        "live_batch_size": 1,
         "jitter_enabled": False,
         "jitter_min_seconds": 72,
         "jitter_max_seconds": 132,
@@ -997,6 +998,7 @@ def get_rules(camp_id: str = Query("default"), user: dict = Depends(get_current_
         "allowed_countries": allowed,
         "delivery_mode": rules.get("delivery_mode", "redirect"),
         "safe_page": rules.get("safe_page", "index.html"),
+        "live_batch_size": int(rules.get("live_batch_size", 1)),
         "jitter_enabled": bool(rules.get("jitter_enabled", False)),
         "jitter_min_seconds": int(rules.get("jitter_min_seconds", 72)),
         "jitter_max_seconds": int(rules.get("jitter_max_seconds", 132)),
@@ -1025,6 +1027,7 @@ class RulesUpdatePayload(BaseModel):
     device_filter: Optional[str] = None
     delivery_mode: Optional[str] = None
     safe_page: Optional[str] = None
+    live_batch_size: Optional[int] = None
     jitter_enabled: Optional[bool] = None
     jitter_min_seconds: Optional[int] = None
     jitter_max_seconds: Optional[int] = None
@@ -1061,6 +1064,8 @@ def update_rules(payload: RulesUpdatePayload, user: dict = Depends(get_current_u
         rules["delivery_mode"] = payload.delivery_mode
     if payload.safe_page is not None:
         rules["safe_page"] = payload.safe_page.strip() or "index.html"
+    if payload.live_batch_size is not None:
+        rules["live_batch_size"] = max(1, min(100, int(payload.live_batch_size)))
     if payload.jitter_enabled is not None:
         rules["jitter_enabled"] = payload.jitter_enabled
     if payload.jitter_min_seconds is not None:
@@ -1228,11 +1233,12 @@ def _sync_rotation_after_edit(client_id: int, camp_id: str, rules: dict) -> None
 def _get_rotation_status(client_id: int, camp_id: str, rules: dict) -> dict:
     active = _get_active_money_items(rules)
     if not active:
-        return {"has_timers": False, "active_url": "", "remaining_seconds": 0}
+        return {"has_timers": False, "active_url": "", "active_urls": [], "remaining_seconds": 0}
     has_timers = any(int(r.get("duration_minutes") or 0) > 0 for r in active)
     if not has_timers:
-        return {"has_timers": False, "active_url": "", "remaining_seconds": 0}
+        return {"has_timers": False, "active_url": "", "active_urls": [r["url"] for r in active], "remaining_seconds": 0}
 
+    batch_size = max(1, min(len(active), int(rules.get("live_batch_size", 1))))
     key = f"{client_id}:{camp_id}"
     now_t = time.time()
     st = _MONEY_ROTATION_STATE.get(key)
@@ -1240,19 +1246,23 @@ def _get_rotation_status(client_id: int, camp_id: str, rules: dict) -> dict:
         st = {"idx": 0, "url": active[0]["url"], "started_at": now_t}
         _MONEY_ROTATION_STATE[key] = st
     else:
-        # Advance if timer elapsed
-        cur_dur = int(active[st["idx"]].get("duration_minutes") or 0)
+        batch_slice = [active[(st["idx"] + offset) % len(active)] for offset in range(batch_size)]
+        batch_durs = [int(x.get("duration_minutes") or 0) for x in batch_slice if int(x.get("duration_minutes") or 0) > 0]
+        cur_dur = max(batch_durs) if batch_durs else 0
         if cur_dur > 0 and (now_t - st["started_at"]) >= (cur_dur * 60):
-            st["idx"] = (st["idx"] + 1) % len(active)
+            st["idx"] = (st["idx"] + batch_size) % len(active)
             st["url"] = active[st["idx"]]["url"]
             st["started_at"] = now_t
 
-    cur_item = active[st["idx"]]
-    cur_dur = int(cur_item.get("duration_minutes") or 0)
+    batch_slice = [active[(st["idx"] + offset) % len(active)] for offset in range(batch_size)]
+    batch_durs = [int(x.get("duration_minutes") or 0) for x in batch_slice if int(x.get("duration_minutes") or 0) > 0]
+    cur_dur = max(batch_durs) if batch_durs else 0
     remaining = max(0, int((cur_dur * 60) - (now_t - st["started_at"]))) if cur_dur > 0 else 0
+    active_urls = [x["url"] for x in batch_slice]
     return {
         "has_timers": True,
-        "active_url": cur_item["url"],
+        "active_url": active_urls[0],
+        "active_urls": active_urls,
         "remaining_seconds": remaining,
     }
 
@@ -1265,7 +1275,8 @@ def _pick_money_page(client_id: int, camp_id: str, rules: dict) -> str | None:
     if not has_timers:
         return random.choice(active)["url"]
     status = _get_rotation_status(client_id, camp_id, rules)
-    return status["active_url"] or active[0]["url"]
+    live_urls = status.get("active_urls") or []
+    return random.choice(live_urls) if live_urls else active[0]["url"]
 
 
 def _get_master_defense() -> dict:
