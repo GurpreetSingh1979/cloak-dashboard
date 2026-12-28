@@ -723,13 +723,13 @@
 
   <!-- Safe & Money Pages + Whitelist Modal -->
   <div id="rotatorModal" class="modal-backdrop" hidden>
-    <div class="modal" style="max-width:760px;">
+    <div class="modal modal-fullscreen">
       <div class="modal-header">
         <h3>Safe Page, Money Pages (Timer &amp; Stop) &amp; Whitelist</h3>
         <button id="btnCloseRotator" class="btn-icon" type="button">&times;</button>
       </div>
       <div class="modal-body">
-        <form id="rotatorForm" class="stack-form">
+        <form id="rotatorForm" class="stack-form" style="flex:1;">
           <label for="safePageInput">Safe Page (File or URL for Bots / Reviewers)</label>
           <input id="safePageInput" type="text" placeholder="index.html or https://safe-site.com" />
 
@@ -747,7 +747,7 @@
             <span style="width:104px;">Time Left</span>
             <span style="width:94px;">Status</span>
           </div>
-          <div id="moneyPagesList" class="stack-form" style="margin-top:4px;max-height:220px;overflow-y:auto;"></div>
+          <div id="moneyPagesList" class="stack-form" style="margin-top:4px;flex:1;min-height:180px;overflow-y:auto;"></div>
 
           <label for="whitelistIpsInput">Whitelisted IPs (one per line)</label>
           <textarea id="whitelistIpsInput" rows="3"></textarea>

@@ -250,6 +250,28 @@ tbody tr:hover { background: rgba(255, 255, 255, 0.03); }
 }
 .modal-header h3 { margin: 0; font-size: 1rem; }
 .modal-body { padding: 16px; }
+
+.modal-fullscreen {
+  width: 100vw;
+  max-width: 100vw;
+  height: 100vh;
+  border-radius: 0;
+  border: none;
+  display: flex;
+  flex-direction: column;
+}
+
+.modal-fullscreen .modal-body {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 20px 28px;
+}
+
+#rotatorModal {
+  padding: 0;
+}
 .stack-form { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
 
 .user-badge {
