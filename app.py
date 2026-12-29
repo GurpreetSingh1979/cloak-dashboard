@@ -764,6 +764,7 @@ def default_rules() -> dict:
         "jitter_auto_start_minutes": 0,
         "jitter_auto_start_at": 0.0,
         "jitter_repeat_count": 0,
+        "jitter_runs_done": 0,
         "money_pages": [],
         "money_page_rules": [],
         "blocked_subnets": [],
@@ -1080,6 +1081,8 @@ def update_rules(payload: RulesUpdatePayload, user: dict = Depends(get_current_u
         was_enabled = bool(rules.get("jitter_enabled", False))
         rules["jitter_enabled"] = payload.jitter_enabled
         rules["jitter_auto_start_at"] = 0.0
+        if not payload.jitter_enabled:
+            rules["jitter_runs_done"] = 0
         j_key = f"{user['id']}:{payload.camp_id}"
         if not payload.jitter_enabled:
             _JITTER_STATE.pop(j_key, None)
@@ -1096,6 +1099,7 @@ def update_rules(payload: RulesUpdatePayload, user: dict = Depends(get_current_u
     if payload.jitter_auto_start_minutes is not None:
         mins = max(0, min(1440, int(payload.jitter_auto_start_minutes)))
         rules["jitter_auto_start_minutes"] = mins
+        rules["jitter_runs_done"] = 0
         if mins > 0 and not rules.get("jitter_enabled"):
             rules["jitter_auto_start_at"] = time.time() + mins * 60
         else:
@@ -1251,7 +1255,10 @@ _MONEY_ROTATION_STATE: dict[str, dict] = {}
 def _get_jitter_status(client_id: int, camp_id: str, rules: dict) -> dict:
     key = f"{client_id}:{camp_id}"
     now_t = time.time()
+    auto_mins = int(rules.get("jitter_auto_start_minutes", 0))
     repeat_count = int(rules.get("jitter_repeat_count", 0))
+    runs_done = int(rules.get("jitter_runs_done", 0))
+    ratio = int(rules.get("jitter_safe_ratio_pct", 30))
 
     if not rules.get("jitter_enabled"):
         auto_at = float(rules.get("jitter_auto_start_at") or 0.0)
@@ -1264,17 +1271,22 @@ def _get_jitter_status(client_id: int, camp_id: str, rules: dict) -> dict:
                     "remaining_seconds": 0,
                     "scheduled": True,
                     "auto_start_remaining": max(1, int(auto_at - now_t)),
-                    "cycles_done": 0,
+                    "cycles_done": runs_done + 1 if repeat_count > 0 else 0,
                     "repeat_count": repeat_count,
                 }
             # Scheduled delay elapsed: auto-start Jitter now
+            runs_done += 1
             rules["jitter_enabled"] = True
             rules["jitter_auto_start_at"] = 0.0
+            rules["jitter_runs_done"] = runs_done
             save_campaign_rules(client_id, camp_id, rules)
-            if int(rules.get("jitter_safe_ratio_pct", 30)) > 0:
-                min_s = int(rules.get("jitter_min_seconds", 72))
-                max_s = max(min_s, int(rules.get("jitter_max_seconds", 132)))
-                _JITTER_STATE[key] = {"safe": True, "until": now_t + random.randint(min_s, max_s), "cycles_done": 1}
+            min_s = int(rules.get("jitter_min_seconds", 72))
+            max_s = max(min_s, int(rules.get("jitter_max_seconds", 132)))
+            _JITTER_STATE[key] = {
+                "safe": ratio > 0,
+                "until": now_t + random.randint(min_s, max_s),
+                "cycles_done": 1,
+            }
         else:
             _JITTER_STATE.pop(key, None)
             return {
@@ -1290,9 +1302,39 @@ def _get_jitter_status(client_id: int, camp_id: str, rules: dict) -> dict:
     st = _JITTER_STATE.get(key)
     if not st or now_t >= st["until"]:
         prev_cycles = int(st.get("cycles_done", 1)) if st else 0
-        if st and repeat_count > 0 and prev_cycles >= repeat_count:
+        if auto_mins > 0 and repeat_count > 0:
+            run_cycles = 2 if (0 < ratio < 100) else 1
+            if st and prev_cycles >= run_cycles:
+                _JITTER_STATE.pop(key, None)
+                rules["jitter_enabled"] = False
+                if runs_done < repeat_count:
+                    rules["jitter_auto_start_at"] = now_t + auto_mins * 60
+                    save_campaign_rules(client_id, camp_id, rules)
+                    return {
+                        "enabled": False,
+                        "safe": False,
+                        "remaining_seconds": 0,
+                        "scheduled": True,
+                        "auto_start_remaining": auto_mins * 60,
+                        "cycles_done": runs_done + 1,
+                        "repeat_count": repeat_count,
+                    }
+                rules["jitter_auto_start_at"] = 0.0
+                rules["jitter_runs_done"] = 0
+                save_campaign_rules(client_id, camp_id, rules)
+                return {
+                    "enabled": False,
+                    "safe": False,
+                    "remaining_seconds": 0,
+                    "scheduled": False,
+                    "auto_start_remaining": 0,
+                    "cycles_done": runs_done,
+                    "repeat_count": repeat_count,
+                }
+        elif st and repeat_count > 0 and prev_cycles >= repeat_count:
             rules["jitter_enabled"] = False
             rules["jitter_auto_start_at"] = 0.0
+            rules["jitter_runs_done"] = 0
             _JITTER_STATE.pop(key, None)
             save_campaign_rules(client_id, camp_id, rules)
             return {
@@ -1304,20 +1346,24 @@ def _get_jitter_status(client_id: int, camp_id: str, rules: dict) -> dict:
                 "cycles_done": prev_cycles,
                 "repeat_count": repeat_count,
             }
+
         min_s = int(rules.get("jitter_min_seconds", 72))
         max_s = max(min_s, int(rules.get("jitter_max_seconds", 132)))
-        ratio = int(rules.get("jitter_safe_ratio_pct", 30))
-        is_safe = random.randint(1, 100) <= ratio
+        if auto_mins > 0 and repeat_count > 0 and prev_cycles == 1 and 0 < ratio < 100:
+            is_safe = False
+        else:
+            is_safe = random.randint(1, 100) <= ratio
         st = {"safe": is_safe, "until": now_t + random.randint(min_s, max_s), "cycles_done": prev_cycles + 1}
         _JITTER_STATE[key] = st
 
+    display_cycle = runs_done if (auto_mins > 0 and repeat_count > 0 and runs_done > 0) else int(st.get("cycles_done", 1))
     return {
         "enabled": True,
         "safe": bool(st["safe"]),
         "remaining_seconds": max(0, int(st["until"] - now_t)),
         "scheduled": False,
         "auto_start_remaining": 0,
-        "cycles_done": int(st.get("cycles_done", 1)),
+        "cycles_done": display_cycle,
         "repeat_count": repeat_count,
     }
 

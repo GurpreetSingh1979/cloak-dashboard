@@ -360,7 +360,8 @@ function renderJitterBadge() {
   if (js && !js.enabled && js.scheduled) {
     el.jitterCountdownBadge.hidden = false;
     const sec = Math.max(0, js.auto_start_remaining || 0);
-    el.jitterCountdownBadge.textContent = `AUTO-START IN ${formatCountdown(sec)}`;
+    const cycleSuffix = js.repeat_count > 0 && js.cycles_done > 0 ? ` (${js.cycles_done}/${js.repeat_count})` : "";
+    el.jitterCountdownBadge.textContent = `AUTO-START IN ${formatCountdown(sec)}${cycleSuffix}`;
     el.jitterCountdownBadge.className = "badge badge-shield mono";
     return;
   }
