@@ -78,6 +78,7 @@ const el = {
   inpCampaignLink: document.getElementById("inpCampaignLink"),
   btnCopyCampaignLink: document.getElementById("btnCopyCampaignLink"),
   btnDownloadConnector: document.getElementById("btnDownloadConnector"),
+  btnDownloadLogsCsv: document.getElementById("btnDownloadLogsCsv"),
   btnAdminUsers: document.getElementById("btnAdminUsers"),
   badgePendingUsers: document.getElementById("badgePendingUsers"),
   adminUsersModal: document.getElementById("adminUsersModal"),
@@ -1141,6 +1142,19 @@ if (el.btnDownloadConnector) {
     const a = document.createElement("a");
     a.href = url;
     a.download = "index.php";
+    a.click();
+    URL.revokeObjectURL(url);
+  });
+}
+
+if (el.btnDownloadLogsCsv) {
+  el.btnDownloadLogsCsv.addEventListener("click", async () => {
+    const res = await apiFetch("/api/logs/download");
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `traffic_log_${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   });

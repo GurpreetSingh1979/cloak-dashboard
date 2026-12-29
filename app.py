@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Optional
 from urllib.parse import parse_qs, urlparse
 
-from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from pydantic import BaseModel
@@ -1207,6 +1207,20 @@ async def upload_log_csv(file: UploadFile = File(...), user: dict = Depends(get_
     t_dir = get_tenant_dir(user["id"])
     (t_dir / "traffic_log.csv").write_text(content, encoding="utf-8")
     return {"ok": True}
+
+
+@app.get("/api/logs/download")
+def download_log_csv(user: dict = Depends(get_current_user)):
+    log_f = get_tenant_dir(user["id"]) / "traffic_log.csv"
+    if not log_f.exists():
+        content = "Timestamp,Decision,IP,Country,ISP,Device,Browser,Reason,Referer,Site,Campaign\n"
+    else:
+        content = log_f.read_text(encoding="utf-8", errors="replace")
+    return Response(
+        content=content,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="traffic_log.csv"'},
+    )
 
 
 class RemoteSyncPayload(BaseModel):
