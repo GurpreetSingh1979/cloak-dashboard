@@ -92,6 +92,8 @@ const el = {
   inpJitterMin: document.getElementById("inpJitterMin"),
   inpJitterMax: document.getElementById("inpJitterMax"),
   inpJitterRatio: document.getElementById("inpJitterRatio"),
+  inpJitterAutoStart: document.getElementById("inpJitterAutoStart"),
+  inpJitterRepeat: document.getElementById("inpJitterRepeat"),
   btnSaveJitter: document.getElementById("btnSaveJitter"),
   livePagesStrip: document.getElementById("livePagesStrip"),
   liveStripCount: document.getElementById("liveStripCount"),
@@ -355,17 +357,25 @@ function renderLiveStrip() {
 function renderJitterBadge() {
   if (!el.jitterCountdownBadge) return;
   const js = state.jitterStatus;
+  if (js && !js.enabled && js.scheduled) {
+    el.jitterCountdownBadge.hidden = false;
+    const sec = Math.max(0, js.auto_start_remaining || 0);
+    el.jitterCountdownBadge.textContent = `AUTO-START IN ${formatCountdown(sec)}`;
+    el.jitterCountdownBadge.className = "badge badge-shield mono";
+    return;
+  }
   if (!js || !js.enabled) {
     el.jitterCountdownBadge.hidden = true;
     return;
   }
   el.jitterCountdownBadge.hidden = false;
   const sec = Math.max(0, js.remaining_seconds || 0);
+  const cycleSuffix = js.repeat_count > 0 ? ` (${js.cycles_done || 1}/${js.repeat_count})` : "";
   if (js.safe) {
-    el.jitterCountdownBadge.textContent = `SAFE CYCLE ${formatCountdown(sec)}`;
+    el.jitterCountdownBadge.textContent = `SAFE CYCLE ${formatCountdown(sec)}${cycleSuffix}`;
     el.jitterCountdownBadge.className = "badge badge-shield mono";
   } else {
-    el.jitterCountdownBadge.textContent = `MONEY CYCLE ${formatCountdown(sec)}`;
+    el.jitterCountdownBadge.textContent = `MONEY CYCLE ${formatCountdown(sec)}${cycleSuffix}`;
     el.jitterCountdownBadge.className = "badge badge-human mono";
   }
 }
@@ -392,6 +402,14 @@ function startCountdownTick() {
       if (js.remaining_seconds > 0) {
         js.remaining_seconds -= 1;
         if (js.remaining_seconds === 0) needReload = true;
+      } else {
+        needReload = true;
+      }
+      renderJitterBadge();
+    } else if (js && js.scheduled) {
+      if (js.auto_start_remaining > 0) {
+        js.auto_start_remaining -= 1;
+        if (js.auto_start_remaining === 0) needReload = true;
       } else {
         needReload = true;
       }
@@ -453,6 +471,8 @@ async function loadRulesUI() {
   if (el.inpJitterMin) el.inpJitterMin.value = r.jitter_min_seconds ?? 72;
   if (el.inpJitterMax) el.inpJitterMax.value = r.jitter_max_seconds ?? 132;
   if (el.inpJitterRatio) el.inpJitterRatio.value = r.jitter_safe_ratio_pct ?? 30;
+  if (el.inpJitterAutoStart) el.inpJitterAutoStart.value = r.jitter_auto_start_minutes ?? 0;
+  if (el.inpJitterRepeat) el.inpJitterRepeat.value = r.jitter_repeat_count ?? 0;
   el.rulesSummaryText.textContent = `${r.counts.subnets} subnets • ${r.counts.isps} ISPs • ${r.counts.referrers} refs`;
   state.rotationStatus = r.rotation_status || null;
   state.jitterStatus = r.jitter_status || null;
@@ -1163,6 +1183,8 @@ if (el.btnSaveJitter) {
         jitter_min_seconds: parseInt(el.inpJitterMin.value, 10) || 72,
         jitter_max_seconds: parseInt(el.inpJitterMax.value, 10) || 132,
         jitter_safe_ratio_pct: parseInt(el.inpJitterRatio.value, 10) || 30,
+        jitter_auto_start_minutes: Math.max(0, parseInt(el.inpJitterAutoStart?.value, 10) || 0),
+        jitter_repeat_count: Math.max(0, parseInt(el.inpJitterRepeat?.value, 10) || 0),
       }),
     });
     await loadRulesUI();

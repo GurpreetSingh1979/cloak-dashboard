@@ -761,6 +761,9 @@ def default_rules() -> dict:
         "jitter_min_seconds": 72,
         "jitter_max_seconds": 132,
         "jitter_safe_ratio_pct": 30,
+        "jitter_auto_start_minutes": 0,
+        "jitter_auto_start_at": 0.0,
+        "jitter_repeat_count": 0,
         "money_pages": [],
         "money_page_rules": [],
         "blocked_subnets": [],
@@ -1005,6 +1008,8 @@ def get_rules(camp_id: str = Query("default"), user: dict = Depends(get_current_
         "jitter_min_seconds": int(rules.get("jitter_min_seconds", 72)),
         "jitter_max_seconds": int(rules.get("jitter_max_seconds", 132)),
         "jitter_safe_ratio_pct": int(rules.get("jitter_safe_ratio_pct", 30)),
+        "jitter_auto_start_minutes": int(rules.get("jitter_auto_start_minutes", 0)),
+        "jitter_repeat_count": int(rules.get("jitter_repeat_count", 0)),
         "jitter_status": jitter_status,
         "money_pages": rules.get("money_pages", []),
         "money_page_rules": rules.get("money_page_rules") or [
@@ -1035,6 +1040,8 @@ class RulesUpdatePayload(BaseModel):
     jitter_min_seconds: Optional[int] = None
     jitter_max_seconds: Optional[int] = None
     jitter_safe_ratio_pct: Optional[int] = None
+    jitter_auto_start_minutes: Optional[int] = None
+    jitter_repeat_count: Optional[int] = None
     money_pages: Optional[list[str]] = None
     money_page_rules: Optional[list[dict]] = None
     whitelist_ips: Optional[list[str]] = None
@@ -1072,19 +1079,29 @@ def update_rules(payload: RulesUpdatePayload, user: dict = Depends(get_current_u
     if payload.jitter_enabled is not None:
         was_enabled = bool(rules.get("jitter_enabled", False))
         rules["jitter_enabled"] = payload.jitter_enabled
+        rules["jitter_auto_start_at"] = 0.0
         j_key = f"{user['id']}:{payload.camp_id}"
         if not payload.jitter_enabled:
             _JITTER_STATE.pop(j_key, None)
         elif not was_enabled and int(rules.get("jitter_safe_ratio_pct", 30)) > 0:
             min_s = int(rules.get("jitter_min_seconds", 72))
             max_s = max(min_s, int(rules.get("jitter_max_seconds", 132)))
-            _JITTER_STATE[j_key] = {"safe": True, "until": time.time() + random.randint(min_s, max_s)}
+            _JITTER_STATE[j_key] = {"safe": True, "until": time.time() + random.randint(min_s, max_s), "cycles_done": 1}
     if payload.jitter_min_seconds is not None:
         rules["jitter_min_seconds"] = max(10, min(600, int(payload.jitter_min_seconds)))
     if payload.jitter_max_seconds is not None:
         rules["jitter_max_seconds"] = max(int(rules.get("jitter_min_seconds", 72)), min(900, int(payload.jitter_max_seconds)))
     if payload.jitter_safe_ratio_pct is not None:
         rules["jitter_safe_ratio_pct"] = max(0, min(100, int(payload.jitter_safe_ratio_pct)))
+    if payload.jitter_auto_start_minutes is not None:
+        mins = max(0, min(1440, int(payload.jitter_auto_start_minutes)))
+        rules["jitter_auto_start_minutes"] = mins
+        if mins > 0 and not rules.get("jitter_enabled"):
+            rules["jitter_auto_start_at"] = time.time() + mins * 60
+        else:
+            rules["jitter_auto_start_at"] = 0.0
+    if payload.jitter_repeat_count is not None:
+        rules["jitter_repeat_count"] = max(0, min(100, int(payload.jitter_repeat_count)))
     if payload.money_page_rules is not None:
         cleaned_rules = []
         for item in payload.money_page_rules:
@@ -1233,24 +1250,75 @@ _MONEY_ROTATION_STATE: dict[str, dict] = {}
 
 def _get_jitter_status(client_id: int, camp_id: str, rules: dict) -> dict:
     key = f"{client_id}:{camp_id}"
-    if not rules.get("jitter_enabled"):
-        _JITTER_STATE.pop(key, None)
-        return {"enabled": False, "safe": False, "remaining_seconds": 0}
-
     now_t = time.time()
+    repeat_count = int(rules.get("jitter_repeat_count", 0))
+
+    if not rules.get("jitter_enabled"):
+        auto_at = float(rules.get("jitter_auto_start_at") or 0.0)
+        if auto_at > 0:
+            if now_t < auto_at:
+                _JITTER_STATE.pop(key, None)
+                return {
+                    "enabled": False,
+                    "safe": False,
+                    "remaining_seconds": 0,
+                    "scheduled": True,
+                    "auto_start_remaining": max(1, int(auto_at - now_t)),
+                    "cycles_done": 0,
+                    "repeat_count": repeat_count,
+                }
+            # Scheduled delay elapsed: auto-start Jitter now
+            rules["jitter_enabled"] = True
+            rules["jitter_auto_start_at"] = 0.0
+            save_campaign_rules(client_id, camp_id, rules)
+            if int(rules.get("jitter_safe_ratio_pct", 30)) > 0:
+                min_s = int(rules.get("jitter_min_seconds", 72))
+                max_s = max(min_s, int(rules.get("jitter_max_seconds", 132)))
+                _JITTER_STATE[key] = {"safe": True, "until": now_t + random.randint(min_s, max_s), "cycles_done": 1}
+        else:
+            _JITTER_STATE.pop(key, None)
+            return {
+                "enabled": False,
+                "safe": False,
+                "remaining_seconds": 0,
+                "scheduled": False,
+                "auto_start_remaining": 0,
+                "cycles_done": 0,
+                "repeat_count": repeat_count,
+            }
+
     st = _JITTER_STATE.get(key)
     if not st or now_t >= st["until"]:
+        prev_cycles = int(st.get("cycles_done", 1)) if st else 0
+        if st and repeat_count > 0 and prev_cycles >= repeat_count:
+            rules["jitter_enabled"] = False
+            rules["jitter_auto_start_at"] = 0.0
+            _JITTER_STATE.pop(key, None)
+            save_campaign_rules(client_id, camp_id, rules)
+            return {
+                "enabled": False,
+                "safe": False,
+                "remaining_seconds": 0,
+                "scheduled": False,
+                "auto_start_remaining": 0,
+                "cycles_done": prev_cycles,
+                "repeat_count": repeat_count,
+            }
         min_s = int(rules.get("jitter_min_seconds", 72))
         max_s = max(min_s, int(rules.get("jitter_max_seconds", 132)))
         ratio = int(rules.get("jitter_safe_ratio_pct", 30))
         is_safe = random.randint(1, 100) <= ratio
-        st = {"safe": is_safe, "until": now_t + random.randint(min_s, max_s)}
+        st = {"safe": is_safe, "until": now_t + random.randint(min_s, max_s), "cycles_done": prev_cycles + 1}
         _JITTER_STATE[key] = st
 
     return {
         "enabled": True,
         "safe": bool(st["safe"]),
         "remaining_seconds": max(0, int(st["until"] - now_t)),
+        "scheduled": False,
+        "auto_start_remaining": 0,
+        "cycles_done": int(st.get("cycles_done", 1)),
+        "repeat_count": repeat_count,
     }
 
 

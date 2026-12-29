@@ -398,6 +398,14 @@
           <span>Safe Ratio (%)</span>
           <input id="inpJitterRatio" type="number" min="0" max="100" value="30" />
         </label>
+        <label class="jitter-field" title="Automatically start Jitter after this many minutes (0 = manual)">
+          <span>Auto-Start (min)</span>
+          <input id="inpJitterAutoStart" type="number" min="0" max="1440" value="0" />
+        </label>
+        <label class="jitter-field" title="Number of Jitter cycles before stopping (0 = unlimited)">
+          <span>Repeat (times)</span>
+          <input id="inpJitterRepeat" type="number" min="0" max="100" value="0" />
+        </label>
         <button id="btnSaveJitter" class="btn btn-primary btn-sm" type="button">Save Jitter Rules</button>
       </div>
     </section>
