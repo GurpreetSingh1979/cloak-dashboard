@@ -866,23 +866,30 @@ def parse_site_spot(row: dict) -> tuple[str, str]:
     return site or "N/A", spot or "N/A"
 
 
+LOG_COLUMNS = [
+    "Timestamp", "Decision", "IP", "Country", "ISP", "Reason",
+    "Referer", "Request_URI", "Sec_Fetch_Site", "X_Requested_With",
+    "User_Agent", "Site", "Spot_ID", "Device_OS", "Campaign",
+]
+
+
 def get_campaign_log_file(user_id: int, camp_id: str = "default") -> Path:
-    t_dir = get_tenant_dir(user_id)
-    safe_id = re.sub(r"[^a-zA-Z0-9_-]+", "", (camp_id or "default")).strip() or "default"
-    if safe_id == "default":
-        return t_dir / "traffic_log.csv"
-    return t_dir / f"traffic_log_{safe_id}.csv"
+    return get_tenant_dir(user_id) / "traffic_log.csv"
 
 
 def read_log_rows(user_id: int, camp_id: str = "default") -> list[dict]:
-    log_f = get_campaign_log_file(user_id, camp_id)
+    log_f = get_tenant_dir(user_id) / "traffic_log.csv"
     if not log_f.exists():
         return []
     rows = []
+    target_camp = (camp_id or "default").strip()
     with log_f.open("r", encoding="utf-8", errors="replace", newline="") as f:
         reader = csv.DictReader(f)
         for r in reader:
             if not r.get("Timestamp") and not r.get("IP"):
+                continue
+            row_camp = (r.get("Campaign") or "default").strip() or "default"
+            if target_camp != "ALL" and row_camp != target_camp:
                 continue
             site, spot = parse_site_spot(r)
             rows.append({
@@ -898,6 +905,7 @@ def read_log_rows(user_id: int, camp_id: str = "default") -> list[dict]:
                 "site": site,
                 "spot_id": spot,
                 "device_os": (r.get("Device_OS") or "Unknown").strip(),
+                "campaign": row_camp,
             })
     return rows
 
@@ -1247,24 +1255,35 @@ async def upload_log_csv(file: UploadFile = File(...), user: dict = Depends(get_
 
 @app.get("/api/logs/download")
 def download_log_csv(camp_id: str = Query("default"), user: dict = Depends(get_current_user)):
-    log_f = get_campaign_log_file(user["id"], camp_id)
+    log_f = get_tenant_dir(user["id"]) / "traffic_log.csv"
     if not log_f.exists():
-        content = "Timestamp,Decision,IP,Country,ISP,Reason,Referer,Request_URI,Sec_Fetch_Site,X_Requested_With,User_Agent,Site,Spot_ID,Device_OS\n"
+        content = ",".join(LOG_COLUMNS) + "\n"
     else:
         content = log_f.read_text(encoding="utf-8", errors="replace")
     return Response(
         content=content,
         media_type="text/csv; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="traffic_log_{camp_id}.csv"'},
+        headers={"Content-Disposition": 'attachment; filename="traffic_log.csv"'},
     )
 
 
 @app.delete("/api/logs")
 def clear_campaign_logs(camp_id: str = Query("default"), user: dict = Depends(get_current_user)):
-    log_f = get_campaign_log_file(user["id"], camp_id)
-    header = "Timestamp,Decision,IP,Country,ISP,Reason,Referer,Request_URI,Sec_Fetch_Site,X_Requested_With,User_Agent,Site,Spot_ID,Device_OS\n"
-    log_f.write_text(header, encoding="utf-8")
-    return {"ok": True, "camp_id": camp_id}
+    log_f = get_tenant_dir(user["id"]) / "traffic_log.csv"
+    target_camp = (camp_id or "default").strip()
+    kept_rows = []
+    if log_f.exists():
+        with log_f.open("r", encoding="utf-8", errors="replace", newline="") as f:
+            reader = csv.DictReader(f)
+            for r in reader:
+                row_camp = (r.get("Campaign") or "default").strip() or "default"
+                if row_camp != target_camp:
+                    kept_rows.append([r.get(col, "") if col != "Campaign" else row_camp for col in LOG_COLUMNS])
+    with log_f.open("w", encoding="utf-8", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(LOG_COLUMNS)
+        writer.writerows(kept_rows)
+    return {"ok": True, "camp_id": target_camp}
 
 
 class RemoteSyncPayload(BaseModel):
@@ -1576,17 +1595,24 @@ def _get_master_defense() -> dict:
 
 
 def _append_tenant_log(user_id: int, row: list[str], camp_id: str = "default") -> None:
-    log_f = get_campaign_log_file(user_id, camp_id)
+    log_f = get_tenant_dir(user_id) / "traffic_log.csv"
     write_header = not log_f.exists() or log_f.stat().st_size == 0
+    if not write_header:
+        with log_f.open("r", encoding="utf-8", errors="replace", newline="") as f:
+            first_line = f.readline().strip()
+        if "Campaign" not in first_line:
+            existing_rows = list(csv.reader(log_f.open("r", encoding="utf-8", errors="replace", newline="")))
+            with log_f.open("w", encoding="utf-8", newline="") as f:
+                w = csv.writer(f)
+                w.writerow(LOG_COLUMNS)
+                for old_r in existing_rows[1:]:
+                    if old_r:
+                        w.writerow((old_r + [""] * 14)[:14] + ["default"])
     with log_f.open("a", encoding="utf-8", newline="") as f:
         writer = csv.writer(f)
         if write_header:
-            writer.writerow([
-                "Timestamp", "Decision", "IP", "Country", "ISP", "Reason",
-                "Referer", "Request_URI", "Sec_Fetch_Site", "X_Requested_With",
-                "User_Agent", "Site", "Spot_ID", "Device_OS",
-            ])
-        writer.writerow(row)
+            writer.writerow(LOG_COLUMNS)
+        writer.writerow((list(row) + [""] * 14)[:14] + [camp_id or "default"])
 
 
 def _serve_safe_or_redirect(target: str) -> RedirectResponse | HTMLResponse:
