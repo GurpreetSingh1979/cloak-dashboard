@@ -78,6 +78,7 @@ const el = {
   selDeviceFilter: document.getElementById("selDeviceFilter"),
   btnDownloadConnector: document.getElementById("btnDownloadConnector"),
   btnDownloadLogsCsv: document.getElementById("btnDownloadLogsCsv"),
+  btnDeleteLogs: document.getElementById("btnDeleteLogs"),
   btnAdminUsers: document.getElementById("btnAdminUsers"),
   badgePendingUsers: document.getElementById("badgePendingUsers"),
   adminUsersModal: document.getElementById("adminUsersModal"),
@@ -1211,6 +1212,16 @@ if (el.btnDownloadLogsCsv) {
     a.download = `traffic_log_${state.activeCampaign || "default"}_${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
+  });
+}
+
+if (el.btnDeleteLogs) {
+  el.btnDeleteLogs.addEventListener("click", async () => {
+    const campName = el.selCampaign?.selectedOptions?.[0]?.textContent || state.activeCampaign || "default";
+    const ok = window.confirm(`Delete all traffic logs for "${campName}"?\n\nThis will clear KPIs, charts, and Live Traffic Stream for this campaign.`);
+    if (!ok) return;
+    await apiFetch(`/api/logs?camp_id=${encodeURIComponent(state.activeCampaign || "default")}`, { method: "DELETE" });
+    await refreshSummary();
   });
 }
 

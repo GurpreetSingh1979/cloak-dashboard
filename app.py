@@ -1259,6 +1259,14 @@ def download_log_csv(camp_id: str = Query("default"), user: dict = Depends(get_c
     )
 
 
+@app.delete("/api/logs")
+def clear_campaign_logs(camp_id: str = Query("default"), user: dict = Depends(get_current_user)):
+    log_f = get_campaign_log_file(user["id"], camp_id)
+    header = "Timestamp,Decision,IP,Country,ISP,Reason,Referer,Request_URI,Sec_Fetch_Site,X_Requested_With,User_Agent,Site,Spot_ID,Device_OS\n"
+    log_f.write_text(header, encoding="utf-8")
+    return {"ok": True, "camp_id": camp_id}
+
+
 class RemoteSyncPayload(BaseModel):
     log_url: str
 
