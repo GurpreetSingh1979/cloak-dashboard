@@ -1,4 +1,6 @@
 import csv
+import hashlib
+import hmac
 import json
 import math
 import os
@@ -765,6 +767,8 @@ def default_rules() -> dict:
         "jitter_auto_start_at": 0.0,
         "jitter_repeat_count": 0,
         "jitter_runs_done": 0,
+        "js_gate_enabled": False,
+        "require_site_macros": False,
         "money_pages": [],
         "money_page_rules": [],
         "blocked_subnets": [],
@@ -1026,6 +1030,8 @@ def get_rules(camp_id: str = Query("default"), user: dict = Depends(get_current_
         "jitter_safe_ratio_pct": int(rules.get("jitter_safe_ratio_pct", 30)),
         "jitter_auto_start_minutes": int(rules.get("jitter_auto_start_minutes", 0)),
         "jitter_repeat_count": int(rules.get("jitter_repeat_count", 0)),
+        "js_gate_enabled": bool(rules.get("js_gate_enabled", False)),
+        "require_site_macros": bool(rules.get("require_site_macros", False)),
         "jitter_status": jitter_status,
         "money_pages": rules.get("money_pages", []),
         "money_page_rules": rules.get("money_page_rules") or [
@@ -1058,6 +1064,8 @@ class RulesUpdatePayload(BaseModel):
     jitter_safe_ratio_pct: Optional[int] = None
     jitter_auto_start_minutes: Optional[int] = None
     jitter_repeat_count: Optional[int] = None
+    js_gate_enabled: Optional[bool] = None
+    require_site_macros: Optional[bool] = None
     money_pages: Optional[list[str]] = None
     money_page_rules: Optional[list[dict]] = None
     whitelist_ips: Optional[list[str]] = None
@@ -1121,6 +1129,10 @@ def update_rules(payload: RulesUpdatePayload, user: dict = Depends(get_current_u
             rules["jitter_auto_start_at"] = 0.0
     if payload.jitter_repeat_count is not None:
         rules["jitter_repeat_count"] = max(0, min(100, int(payload.jitter_repeat_count)))
+    if payload.js_gate_enabled is not None:
+        rules["js_gate_enabled"] = bool(payload.js_gate_enabled)
+    if payload.require_site_macros is not None:
+        rules["require_site_macros"] = bool(payload.require_site_macros)
     if payload.money_page_rules is not None:
         cleaned_rules = []
         for item in payload.money_page_rules:
@@ -1587,6 +1599,70 @@ def _detect_os(ua: str) -> str:
     return "Unknown"
 
 
+_IP_INFO_CACHE: dict[str, tuple[float, dict]] = {}
+_JS_GATE_SECRET = os.environ.get("CLOAK_SECRET", "cloakpulse-js-gate-2026")
+
+
+def _make_js_gate_token(visitor_ip: str) -> str:
+    ts = str(int(time.time()))
+    sig = hashlib.sha256(f"{_JS_GATE_SECRET}:{visitor_ip}:{ts}".encode("utf-8")).hexdigest()[:16]
+    return f"{ts}.{sig}"
+
+
+def _verify_js_gate_token(token: str, visitor_ip: str) -> bool:
+    if not token or "." not in token:
+        return False
+    ts_str, sig = token.split(".", 1)
+    if not ts_str.isdigit() or abs(int(time.time()) - int(ts_str)) > 120:
+        return False
+    expected = hashlib.sha256(f"{_JS_GATE_SECRET}:{visitor_ip}:{ts_str}".encode("utf-8")).hexdigest()[:16]
+    return hmac.compare_digest(sig, expected)
+
+
+def _serve_js_gate_page(request: Request, visitor_ip: str, safe_page: str) -> HTMLResponse:
+    token = _make_js_gate_token(visitor_ip)
+    sep = "&" if request.url.query else "?"
+    next_url = str(request.url) + f"{sep}jv={urllib.parse.quote(token)}"
+    safe_target = safe_page if safe_page.startswith(("http://", "https://")) else "/"
+    html = f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Redirecting...</title>
+<style>body{{margin:0;background:#0f172a;color:#e2e8f0;font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;}}</style>
+</head><body><div>Verifying browser...</div>
+<script>
+(function(){{
+  var isBot = Boolean(navigator.webdriver || window.outerWidth === 0 || window.outerHeight === 0 || !navigator.languages || navigator.languages.length === 0);
+  if (isBot) {{ window.location.replace({json.dumps(safe_target)}); return; }}
+  var done = false;
+  function go(){{ if (done) return; done = true; window.location.replace({json.dumps(next_url)}); }}
+  window.addEventListener("mousemove", go, {{once:true,passive:true}});
+  window.addEventListener("touchstart", go, {{once:true,passive:true}});
+  window.addEventListener("scroll", go, {{once:true,passive:true}});
+  setTimeout(go, 650);
+}})();
+</script></body></html>"""
+    return HTMLResponse(content=html, status_code=200)
+
+
+def _lookup_ip_info(visitor_ip: str) -> dict:
+    now_t = time.time()
+    cached = _IP_INFO_CACHE.get(visitor_ip)
+    if cached and (now_t - cached[0]) < 3600:
+        return cached[1]
+    try:
+        res = urllib.request.urlopen(
+            f"http://ip-api.com/json/{visitor_ip}?fields=status,countryCode,isp,org,hosting,proxy",
+            timeout=1,
+        ).read().decode("utf-8", errors="replace")
+        info = json.loads(res)
+        if info.get("status") == "success":
+            _IP_INFO_CACHE[visitor_ip] = (now_t, info)
+            return info
+    except Exception:
+        pass
+    return {}
+
+
 def _evaluate_cloak(
     client_id: int,
     camp_id: str,
@@ -1655,20 +1731,17 @@ def _evaluate_cloak(
         if b_ref and b_ref.lower() in ref_low:
             return log_res("BOT", f"Blocked Referrer ({b_ref})", safe_page)
 
-    if country in {"", "XX"} and visitor_ip not in {"127.0.0.1", "::1"}:
-        try:
-            res = urllib.request.urlopen(
-                f"http://ip-api.com/json/{visitor_ip}?fields=status,countryCode,isp,org,hosting,proxy",
-                timeout=1,
-            ).read().decode("utf-8", errors="replace")
-            ip_info = json.loads(res)
-            if ip_info.get("status") == "success":
+    if visitor_ip not in {"127.0.0.1", "::1", "testclient"}:
+        ip_info = _lookup_ip_info(visitor_ip)
+        if ip_info:
+            if country in {"", "XX"}:
                 country = (ip_info.get("countryCode") or "XX").upper()
-                isp_name = f"{ip_info.get('isp', '')} {ip_info.get('org', '')}".strip() or "Unknown"
-                if ip_info.get("hosting") or ip_info.get("proxy"):
-                    return log_res("BOT", "Hosting/Proxy Flag", safe_page)
-        except Exception:
-            pass
+            isp_name = f"{ip_info.get('isp', '')} {ip_info.get('org', '')}".strip() or "Unknown"
+            if ip_info.get("hosting") or ip_info.get("proxy"):
+                return log_res("BOT", "Hosting/Proxy Flag", safe_page)
+
+    if rules.get("require_site_macros") and (site in {"", "N/A"} or spot_id in {"", "N/A"}):
+        return log_res("BOT", "Missing Site/Spot_ID Macro", safe_page)
 
     isp_low = isp_name.lower()
     for kw in set((rules.get("blocked_isps") or []) + (master.get("blocked_isps") or [])):
@@ -1708,6 +1781,10 @@ def cloak_campaign_hit(client_id: int, request: Request, camp_id: str = "default
         or (request.client.host if request.client else "127.0.0.1")
     )
     qs = request.query_params
+    rules = get_campaign_rules(client_id, camp_id)
+    if rules.get("js_gate_enabled") and not _verify_js_gate_token(qs.get("jv", ""), visitor_ip):
+        return _serve_js_gate_page(request, visitor_ip, rules.get("safe_page") or "index.html")
+
     _, _, target_url = _evaluate_cloak(
         client_id=client_id,
         camp_id=camp_id,

@@ -101,6 +101,8 @@ const el = {
   liveStripCount: document.getElementById("liveStripCount"),
   liveStripItems: document.getElementById("liveStripItems"),
   rulesSummaryText: document.getElementById("rulesSummaryText"),
+  btnToggleJsGate: document.getElementById("btnToggleJsGate"),
+  btnToggleMacros: document.getElementById("btnToggleMacros"),
   btnOpenRotatorModal: document.getElementById("btnOpenRotatorModal"),
   kpiTotal: document.getElementById("kpiTotal"),
   kpiUniqueIps: document.getElementById("kpiUniqueIps"),
@@ -447,6 +449,18 @@ async function loadRulesUI() {
   const r = await res.json();
   el.inpCountries.value = r.target_country || "";
   if (el.selDeviceFilter) el.selDeviceFilter.value = r.device_filter || "ALL";
+  if (el.btnToggleJsGate) {
+    const on = Boolean(r.js_gate_enabled);
+    el.btnToggleJsGate.textContent = on ? "JS Motion Gate: ON" : "JS Motion Gate: OFF";
+    el.btnToggleJsGate.className = on ? "btn btn-success btn-sm" : "btn btn-secondary btn-sm";
+    el.btnToggleJsGate.dataset.enabled = String(on);
+  }
+  if (el.btnToggleMacros) {
+    const on = Boolean(r.require_site_macros);
+    el.btnToggleMacros.textContent = on ? "Require Site/Spot: ON" : "Require Site/Spot: OFF";
+    el.btnToggleMacros.className = on ? "btn btn-success btn-sm" : "btn btn-secondary btn-sm";
+    el.btnToggleMacros.dataset.enabled = String(on);
+  }
   const isNone = (r.allowed_countries || "").toUpperCase() === "NONE";
   const allowedSet = isNone
     ? new Set()
@@ -1151,6 +1165,30 @@ if (el.selDeviceFilter) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ camp_id: state.activeCampaign, device_filter: el.selDeviceFilter.value }),
+    });
+    await loadRulesUI();
+  });
+}
+
+if (el.btnToggleJsGate) {
+  el.btnToggleJsGate.addEventListener("click", async () => {
+    const nextVal = el.btnToggleJsGate.dataset.enabled !== "true";
+    await apiFetch("/api/rules", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ camp_id: state.activeCampaign, js_gate_enabled: nextVal }),
+    });
+    await loadRulesUI();
+  });
+}
+
+if (el.btnToggleMacros) {
+  el.btnToggleMacros.addEventListener("click", async () => {
+    const nextVal = el.btnToggleMacros.dataset.enabled !== "true";
+    await apiFetch("/api/rules", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ camp_id: state.activeCampaign, require_site_macros: nextVal }),
     });
     await loadRulesUI();
   });
