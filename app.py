@@ -1813,10 +1813,20 @@ def cloak_campaign_hit(client_id: int, request: Request, camp_id: str = "default
 @app.get("/api/cloak-check/{client_id}/{camp_id}")
 def cloak_check_json(client_id: int, camp_id: str, request: Request):
     qs = request.query_params
+    visitor_ip = qs.get("ip", "127.0.0.1")
+    rules = get_campaign_rules(client_id, camp_id)
+    if rules.get("js_gate_enabled") and not _verify_js_gate_token(qs.get("jv", ""), visitor_ip):
+        return {
+            "decision": "GATE",
+            "reason": "JS Motion Gate",
+            "target": rules.get("safe_page") or "index.html",
+            "token": _make_js_gate_token(visitor_ip),
+        }
+
     decision, reason, target_url = _evaluate_cloak(
         client_id=client_id,
         camp_id=camp_id,
-        visitor_ip=qs.get("ip", "127.0.0.1"),
+        visitor_ip=visitor_ip,
         ua=qs.get("ua", ""),
         referer=qs.get("ref", "(Direct)"),
         sec_fetch="N/A",
@@ -1850,6 +1860,7 @@ $qs = http_build_query([
     'uri' => $_SERVER['REQUEST_URI'] ?? '/',
     'Site' => $_GET['Site'] ?? ($_GET['site'] ?? 'N/A'),
     'Spot_ID' => $_GET['Spot_ID'] ?? ($_GET['spot'] ?? 'N/A'),
+    'jv' => $_GET['jv'] ?? '',
 ]);
 $api = "{origin}/api/cloak-check/{user['id']}/{camp_id}?" . $qs;
 $ch = curl_init($api);
@@ -1859,6 +1870,15 @@ curl_setopt($ch, CURLOPT_TIMEOUT, 4);
 $res = curl_exec($ch);
 curl_close($ch);
 $data = $res ? json_decode($res, true) : null;
+if (($data['decision'] ?? '') === 'GATE' && !empty($data['token'])) {{
+    $tok = rawurlencode($data['token']);
+    $uri = $_SERVER['REQUEST_URI'] ?? '/';
+    $sep = (strpos($uri, '?') !== false) ? '&' : '?';
+    $next = $uri . $sep . 'jv=' . $tok;
+    $safe = $data['target'] ?? 'index.html';
+    echo '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Redirecting...</title><style>body{{margin:0;background:#0f172a;color:#e2e8f0;font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;}}</style></head><body><div>Verifying browser...</div><script>(function(){{var isBot=Boolean(navigator.webdriver||window.outerWidth===0||window.outerHeight===0||!navigator.languages||navigator.languages.length===0);if(isBot){{var s=' . json_encode($safe) . ';if(s.indexOf("http")===0)window.location.replace(s);else window.location.replace("/");return;}}var done=false;function go(){{if(done)return;done=true;window.location.replace(' . json_encode($next) . ');}}window.addEventListener("mousemove",go,{{once:true,passive:true}});window.addEventListener("touchstart",go,{{once:true,passive:true}});window.addEventListener("scroll",go,{{once:true,passive:true}});setTimeout(go,650);}})();</script></body></html>';
+    exit;
+}}
 $target = $data['target'] ?? (file_exists(__DIR__ . '/safe.html') ? 'safe.html' : 'index.html');
 if (strpos($target, 'http://') === 0 || strpos($target, 'https://') === 0) {{
     header('Location: ' . $target, true, 302);
