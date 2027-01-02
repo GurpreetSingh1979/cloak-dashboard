@@ -1822,7 +1822,11 @@ def cloak_check_json(client_id: int, camp_id: str, request: Request):
 
 @app.get("/api/connector-php")
 def download_connector_php(request: Request, camp_id: str = Query("default"), user: dict = Depends(get_current_user)):
-    origin = str(request.base_url).rstrip("/")
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc
+    proto = request.headers.get("x-forwarded-proto") or request.url.scheme
+    if host and not host.startswith(("localhost", "127.0.0.1")):
+        proto = "https"
+    origin = f"{proto}://{host}".rstrip("/")
     php_code = f"""<?php
 // CloakPulse Custom Domain Connector (Campaign: {camp_id})
 @error_reporting(0);
@@ -1841,11 +1845,12 @@ $qs = http_build_query([
 $api = "{origin}/api/cloak-check/{user['id']}/{camp_id}?" . $qs;
 $ch = curl_init($api);
 curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-curl_setopt($ch, CURLOPT_TIMEOUT, 2);
+curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
+curl_setopt($ch, CURLOPT_TIMEOUT, 4);
 $res = curl_exec($ch);
 curl_close($ch);
 $data = $res ? json_decode($res, true) : null;
-$target = $data['target'] ?? 'index.html';
+$target = $data['target'] ?? (file_exists(__DIR__ . '/safe.html') ? 'safe.html' : 'index.html');
 if (strpos($target, 'http://') === 0 || strpos($target, 'https://') === 0) {{
     header('Location: ' . $target, true, 302);
     exit;
