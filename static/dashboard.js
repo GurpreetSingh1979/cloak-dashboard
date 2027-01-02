@@ -3,6 +3,7 @@ const state = {
   user: JSON.parse(localStorage.getItem("cloak_dash_user") || "null"),
   adminBackup: null,
   activeCampaign: localStorage.getItem("cloak_active_campaign") || "default",
+  whitelistIps: [],
   rotationStatus: null,
   jitterStatus: null,
   countdownTimer: null,
@@ -492,7 +493,8 @@ async function loadRulesUI() {
   renderLiveStrip();
   renderJitterBadge();
   startCountdownTick();
-  el.whitelistIpsInput.value = (r.whitelist_ips || []).join("\n");
+  state.whitelistIps = (r.whitelist_ips || []).map((x) => String(x).trim()).filter(Boolean);
+  el.whitelistIpsInput.value = state.whitelistIps.join("\n");
 }
 
 async function refreshSummary() {
@@ -537,11 +539,16 @@ async function refreshSummary() {
   ]);
 
   // Table
+  const wlSet = new Set(state.whitelistIps || []);
   el.streamCount.textContent = `Showing latest ${d.rows.length} of ${d.kpis.total.toLocaleString()} hits`;
   el.streamBody.innerHTML = d.rows.map((r) => {
     const badge = r.decision === "HUMAN"
       ? `<span class="badge badge-human">HUMAN</span>`
       : `<span class="badge badge-bot">BOT</span>`;
+    const isAllowed = wlSet.has(r.ip);
+    const allowBtn = isAllowed
+      ? `<button class="btn btn-success btn-sm" type="button" disabled title="IP is already in Whitelisted IPs">Allowed &#10003;</button>`
+      : `<button class="btn btn-secondary btn-sm" data-quick="whitelist" data-val="${esc(r.ip)}">Allow IP</button>`;
     return `
       <tr>
         <td class="mono">${esc(r.timestamp)}</td>
@@ -553,7 +560,7 @@ async function refreshSummary() {
         <td>
           <div class="inline-input">
             <button class="btn btn-secondary btn-sm" data-quick="subnet" data-val="${esc(r.ip)}">Block /24</button>
-            <button class="btn btn-secondary btn-sm" data-quick="whitelist" data-val="${esc(r.ip)}">Allow IP</button>
+            ${allowBtn}
           </div>
         </td>
       </tr>`;
@@ -1284,9 +1291,13 @@ el.streamBody.addEventListener("click", async (e) => {
       value: btn.dataset.val,
     }),
   });
-  btn.textContent = btn.dataset.quick === "whitelist" ? "Allowed ✓" : "Blocked ✓";
-  setTimeout(() => { btn.textContent = orig; }, 1500);
   await loadRulesUI();
+  if (btn.dataset.quick === "whitelist") {
+    await refreshSummary();
+  } else {
+    btn.textContent = "Blocked ✓";
+    setTimeout(() => { btn.textContent = orig; }, 1500);
+  }
 });
 
 el.searchStream.addEventListener("input", refreshSummary);
