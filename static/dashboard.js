@@ -1274,11 +1274,18 @@ if (el.btnSaveJitter) {
 el.streamBody.addEventListener("click", async (e) => {
   const btn = e.target.closest("[data-quick]");
   if (!btn) return;
+  const orig = btn.textContent;
   await apiFetch("/api/rules/quick-action", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ kind: btn.dataset.quick, value: btn.dataset.val }),
+    body: JSON.stringify({
+      camp_id: state.activeCampaign || "default",
+      kind: btn.dataset.quick,
+      value: btn.dataset.val,
+    }),
   });
+  btn.textContent = btn.dataset.quick === "whitelist" ? "Allowed ✓" : "Blocked ✓";
+  setTimeout(() => { btn.textContent = orig; }, 1500);
   await loadRulesUI();
 });
 

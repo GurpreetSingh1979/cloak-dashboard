@@ -1206,13 +1206,14 @@ def activate_money_page_now(payload: ActivateMoneyPagePayload, user: dict = Depe
 
 
 class QuickBlockPayload(BaseModel):
+    camp_id: str = "default"
     kind: str
     value: str
 
 
 @app.post("/api/rules/quick-action")
 def quick_rule_action(payload: QuickBlockPayload, user: dict = Depends(get_current_user)):
-    rules = load_rules(user["id"])
+    rules = get_campaign_rules(user["id"], payload.camp_id)
     val = payload.value.strip()
     if not val:
         raise HTTPException(status_code=400, detail="Value is required")
@@ -1238,7 +1239,7 @@ def quick_rule_action(payload: QuickBlockPayload, user: dict = Depends(get_curre
     else:
         raise HTTPException(status_code=400, detail="Unknown action kind")
 
-    save_rules(user["id"], rules)
+    save_campaign_rules(user["id"], payload.camp_id, rules)
     return {"ok": True}
 
 
