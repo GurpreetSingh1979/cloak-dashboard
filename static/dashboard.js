@@ -2,7 +2,7 @@ const state = {
   token: localStorage.getItem("cloak_dash_token") || "",
   user: JSON.parse(localStorage.getItem("cloak_dash_user") || "null"),
   adminBackup: null,
-  activeCampaign: "default",
+  activeCampaign: localStorage.getItem("cloak_active_campaign") || "default",
   rotationStatus: null,
   jitterStatus: null,
   countdownTimer: null,
@@ -1110,6 +1110,7 @@ el.btnModeShield.addEventListener("click", async () => {
 if (el.selCampaign) {
   el.selCampaign.addEventListener("change", async () => {
     state.activeCampaign = el.selCampaign.value;
+    localStorage.setItem("cloak_active_campaign", state.activeCampaign);
     await Promise.all([loadRulesUI(), refreshSummary()]);
   });
 }
@@ -1125,6 +1126,7 @@ if (el.btnNewCampaign) {
     });
     const created = await res.json();
     state.activeCampaign = created.id;
+    localStorage.setItem("cloak_active_campaign", state.activeCampaign);
     await loadCampaignsUI();
     await Promise.all([loadRulesUI(), refreshSummary()]);
   });
@@ -1142,6 +1144,7 @@ if (el.btnDeleteCampaign) {
       const res = await apiFetch(`/api/campaigns/${encodeURIComponent(campId)}`, { method: "DELETE" });
       const data = await res.json();
       state.activeCampaign = data.next_id || "default";
+      localStorage.setItem("cloak_active_campaign", state.activeCampaign);
       await loadCampaignsUI();
       await Promise.all([loadRulesUI(), refreshSummary()]);
     } catch (err) {
