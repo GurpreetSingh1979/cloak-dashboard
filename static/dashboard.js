@@ -76,8 +76,6 @@ const el = {
   btnNewCampaign: document.getElementById("btnNewCampaign"),
   btnDeleteCampaign: document.getElementById("btnDeleteCampaign"),
   selDeviceFilter: document.getElementById("selDeviceFilter"),
-  inpCampaignLink: document.getElementById("inpCampaignLink"),
-  btnCopyCampaignLink: document.getElementById("btnCopyCampaignLink"),
   btnDownloadConnector: document.getElementById("btnDownloadConnector"),
   btnDownloadLogsCsv: document.getElementById("btnDownloadLogsCsv"),
   btnAdminUsers: document.getElementById("btnAdminUsers"),
@@ -245,12 +243,6 @@ function syncCountryChips() {
   });
 }
 
-function updateCampaignLinkUI() {
-  if (!state.user || !el.inpCampaignLink) return;
-  const suffix = state.activeCampaign && state.activeCampaign !== "default" ? `/${state.activeCampaign}` : "";
-  el.inpCampaignLink.value = `${window.location.origin}/c/${state.user.id}${suffix}?Site={site_name}&Spot_ID={spot_id}`;
-}
-
 async function loadCampaignsUI() {
   if (!el.selCampaign) return;
   const res = await apiFetch("/api/campaigns");
@@ -261,7 +253,6 @@ async function loadCampaignsUI() {
   }
   el.selCampaign.value = state.activeCampaign;
   if (el.btnDeleteCampaign) el.btnDeleteCampaign.disabled = camps.length <= 1;
-  updateCampaignLinkUI();
 }
 
 function formatCountdown(sec) {
@@ -1118,7 +1109,6 @@ el.btnModeShield.addEventListener("click", async () => {
 if (el.selCampaign) {
   el.selCampaign.addEventListener("change", async () => {
     state.activeCampaign = el.selCampaign.value;
-    updateCampaignLinkUI();
     await loadRulesUI();
   });
 }
@@ -1263,15 +1253,6 @@ if (el.btnSaveJitter) {
       }),
     });
     await loadRulesUI();
-  });
-}
-
-if (el.btnCopyCampaignLink) {
-  el.btnCopyCampaignLink.addEventListener("click", async () => {
-    if (!el.inpCampaignLink?.value) return;
-    await navigator.clipboard.writeText(el.inpCampaignLink.value).catch(() => {});
-    el.btnCopyCampaignLink.textContent = "Copied!";
-    setTimeout(() => { el.btnCopyCampaignLink.textContent = "Copy"; }, 1500);
   });
 }
 
