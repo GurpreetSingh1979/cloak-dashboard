@@ -987,6 +987,21 @@ def api_create_campaign(payload: CampaignCreatePayload, user: dict = Depends(get
     return {"id": camp_id, "name": name}
 
 
+@app.delete("/api/campaigns/{camp_id}")
+def api_delete_campaign(camp_id: str, user: dict = Depends(get_current_user)):
+    camps = list_campaigns(user["id"])
+    if len(camps) <= 1:
+        raise HTTPException(status_code=400, detail="Cannot delete the last remaining campaign")
+    remaining = [c for c in camps if c["id"] != camp_id]
+    if len(remaining) == len(camps):
+        raise HTTPException(status_code=404, detail="Campaign not found")
+    save_campaigns(user["id"], remaining)
+    state_key = f"{user['id']}:{camp_id}"
+    _JITTER_STATE.pop(state_key, None)
+    _MONEY_ROTATION_STATE.pop(state_key, None)
+    return {"ok": True, "next_id": remaining[0]["id"]}
+
+
 @app.get("/api/rules")
 def get_rules(camp_id: str = Query("default"), user: dict = Depends(get_current_user)):
     rules = get_campaign_rules(user["id"], camp_id)

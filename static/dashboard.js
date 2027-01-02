@@ -74,6 +74,7 @@ const el = {
   btnModeShield: document.getElementById("btnModeShield"),
   selCampaign: document.getElementById("selCampaign"),
   btnNewCampaign: document.getElementById("btnNewCampaign"),
+  btnDeleteCampaign: document.getElementById("btnDeleteCampaign"),
   selDeviceFilter: document.getElementById("selDeviceFilter"),
   inpCampaignLink: document.getElementById("inpCampaignLink"),
   btnCopyCampaignLink: document.getElementById("btnCopyCampaignLink"),
@@ -257,6 +258,7 @@ async function loadCampaignsUI() {
     state.activeCampaign = camps[0]?.id || "default";
   }
   el.selCampaign.value = state.activeCampaign;
+  if (el.btnDeleteCampaign) el.btnDeleteCampaign.disabled = camps.length <= 1;
   updateCampaignLinkUI();
 }
 
@@ -1120,6 +1122,26 @@ if (el.btnNewCampaign) {
     state.activeCampaign = created.id;
     await loadCampaignsUI();
     await loadRulesUI();
+  });
+}
+
+if (el.btnDeleteCampaign) {
+  el.btnDeleteCampaign.addEventListener("click", async () => {
+    const campId = state.activeCampaign;
+    const campName = el.selCampaign?.selectedOptions?.[0]?.textContent || campId;
+    const ok = window.confirm(
+      `WARNING: Delete campaign "${campName}"?\n\nThis will permanently remove its Safe Page, Money Pages, Jitter rules, and Campaign Link. This cannot be undone.`
+    );
+    if (!ok) return;
+    try {
+      const res = await apiFetch(`/api/campaigns/${encodeURIComponent(campId)}`, { method: "DELETE" });
+      const data = await res.json();
+      state.activeCampaign = data.next_id || "default";
+      await loadCampaignsUI();
+      await loadRulesUI();
+    } catch (err) {
+      alert(err.message || "Could not delete campaign");
+    }
   });
 }
 
