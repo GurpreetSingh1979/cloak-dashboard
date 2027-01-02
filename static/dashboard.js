@@ -497,6 +497,7 @@ async function loadRulesUI() {
 async function refreshSummary() {
   if (!state.token) return;
   const params = new URLSearchParams({
+    camp_id: state.activeCampaign || "default",
     decision: el.filterDecision.value,
     country: el.filterCountry.value,
     search: el.searchStream.value,
@@ -1109,7 +1110,7 @@ el.btnModeShield.addEventListener("click", async () => {
 if (el.selCampaign) {
   el.selCampaign.addEventListener("change", async () => {
     state.activeCampaign = el.selCampaign.value;
-    await loadRulesUI();
+    await Promise.all([loadRulesUI(), refreshSummary()]);
   });
 }
 
@@ -1125,7 +1126,7 @@ if (el.btnNewCampaign) {
     const created = await res.json();
     state.activeCampaign = created.id;
     await loadCampaignsUI();
-    await loadRulesUI();
+    await Promise.all([loadRulesUI(), refreshSummary()]);
   });
 }
 
@@ -1142,7 +1143,7 @@ if (el.btnDeleteCampaign) {
       const data = await res.json();
       state.activeCampaign = data.next_id || "default";
       await loadCampaignsUI();
-      await loadRulesUI();
+      await Promise.all([loadRulesUI(), refreshSummary()]);
     } catch (err) {
       alert(err.message || "Could not delete campaign");
     }
@@ -1199,12 +1200,12 @@ if (el.btnDownloadConnector) {
 
 if (el.btnDownloadLogsCsv) {
   el.btnDownloadLogsCsv.addEventListener("click", async () => {
-    const res = await apiFetch("/api/logs/download");
+    const res = await apiFetch(`/api/logs/download?camp_id=${encodeURIComponent(state.activeCampaign || "default")}`);
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `traffic_log_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `traffic_log_${state.activeCampaign || "default"}_${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   });

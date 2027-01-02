@@ -866,8 +866,16 @@ def parse_site_spot(row: dict) -> tuple[str, str]:
     return site or "N/A", spot or "N/A"
 
 
-def read_log_rows(user_id: int) -> list[dict]:
-    log_f = get_tenant_dir(user_id) / "traffic_log.csv"
+def get_campaign_log_file(user_id: int, camp_id: str = "default") -> Path:
+    t_dir = get_tenant_dir(user_id)
+    safe_id = re.sub(r"[^a-zA-Z0-9_-]+", "", (camp_id or "default")).strip() or "default"
+    if safe_id == "default":
+        return t_dir / "traffic_log.csv"
+    return t_dir / f"traffic_log_{safe_id}.csv"
+
+
+def read_log_rows(user_id: int, camp_id: str = "default") -> list[dict]:
+    log_f = get_campaign_log_file(user_id, camp_id)
     if not log_f.exists():
         return []
     rows = []
@@ -897,13 +905,14 @@ def read_log_rows(user_id: int) -> list[dict]:
 # ---------- Analytics & Live Stream ----------
 @app.get("/api/summary")
 def get_summary(
+    camp_id: str = Query("default"),
     decision: str = Query("ALL"),
     country: str = Query("ALL"),
     search: str = Query(""),
     limit: int = Query(100, ge=10, le=500),
     user: dict = Depends(get_current_user),
 ):
-    all_rows = read_log_rows(user["id"])
+    all_rows = read_log_rows(user["id"], camp_id)
     total = len(all_rows)
     humans = sum(1 for r in all_rows if r["decision"] == "HUMAN")
     bots = total - humans
@@ -1237,16 +1246,16 @@ async def upload_log_csv(file: UploadFile = File(...), user: dict = Depends(get_
 
 
 @app.get("/api/logs/download")
-def download_log_csv(user: dict = Depends(get_current_user)):
-    log_f = get_tenant_dir(user["id"]) / "traffic_log.csv"
+def download_log_csv(camp_id: str = Query("default"), user: dict = Depends(get_current_user)):
+    log_f = get_campaign_log_file(user["id"], camp_id)
     if not log_f.exists():
-        content = "Timestamp,Decision,IP,Country,ISP,Device,Browser,Reason,Referer,Site,Campaign\n"
+        content = "Timestamp,Decision,IP,Country,ISP,Reason,Referer,Request_URI,Sec_Fetch_Site,X_Requested_With,User_Agent,Site,Spot_ID,Device_OS\n"
     else:
         content = log_f.read_text(encoding="utf-8", errors="replace")
     return Response(
         content=content,
         media_type="text/csv; charset=utf-8",
-        headers={"Content-Disposition": 'attachment; filename="traffic_log.csv"'},
+        headers={"Content-Disposition": f'attachment; filename="traffic_log_{camp_id}.csv"'},
     )
 
 
@@ -1558,8 +1567,8 @@ def _get_master_defense() -> dict:
     return _MASTER_DEFENSE_CACHE
 
 
-def _append_tenant_log(user_id: int, row: list[str]) -> None:
-    log_f = get_tenant_dir(user_id) / "traffic_log.csv"
+def _append_tenant_log(user_id: int, row: list[str], camp_id: str = "default") -> None:
+    log_f = get_campaign_log_file(user_id, camp_id)
     write_header = not log_f.exists() or log_f.stat().st_size == 0
     with log_f.open("a", encoding="utf-8", newline="") as f:
         writer = csv.writer(f)
@@ -1699,7 +1708,7 @@ def _evaluate_cloak(
         _append_tenant_log(client_id, [
             ts, decision, visitor_ip, country, isp_name, reason,
             referer, req_uri, sec_fetch, x_req, ua, site, spot_id, device_os,
-        ])
+        ], camp_id=camp_id)
         return decision, reason, target_url
 
     if visitor_ip in whitelist:
